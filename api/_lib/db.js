@@ -174,6 +174,93 @@ const MIGRATIONS = [
   ALTER TABLE batches ADD COLUMN IF NOT EXISTS marinate_at timestamptz;
   ALTER TABLE batches ADD COLUMN IF NOT EXISTS drying_at timestamptz;
   UPDATE batches SET marinate_at = created_at WHERE marinate_at IS NULL AND status = 'marinating';
+  `,
+  // 5 — drying target, direct customer orders, suppliers and purchase orders
+  `
+  ALTER TABLE batches ADD COLUMN IF NOT EXISTS drying_target_h numeric(6,1);
+
+  CREATE TABLE IF NOT EXISTS customers (
+    id         serial PRIMARY KEY,
+    name       text NOT NULL,
+    phone      text,
+    email      text,
+    kind       text NOT NULL DEFAULT 'retail',     -- retail | wholesale
+    notes      text,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+
+  -- Orders that don't come through the website: texts, mates, gyms, markets.
+  CREATE TABLE IF NOT EXISTS direct_orders (
+    id          serial PRIMARY KEY,
+    customer_id int REFERENCES customers(id),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    channel     text NOT NULL DEFAULT 'text',      -- text | in person | wholesale | market | other
+    items       jsonb NOT NULL,                    -- [{ sku, qty, unit_cents }]
+    total_cents int NOT NULL DEFAULT 0,
+    status      text NOT NULL DEFAULT 'new',       -- new | ready | done | cancelled
+    preorder    boolean NOT NULL DEFAULT false,    -- waiting on the next batch
+    due_on      date,
+    paid        boolean NOT NULL DEFAULT false,
+    paid_at     timestamptz,
+    pay_method  text,
+    notes       text,
+    ready_at    timestamptz,
+    done_at     timestamptz
+  );
+  CREATE INDEX IF NOT EXISTS direct_orders_status_idx ON direct_orders (status);
+
+  CREATE TABLE IF NOT EXISTS suppliers (
+    id        serial PRIMARY KEY,
+    name      text NOT NULL,
+    contact   text,
+    phone     text,
+    email     text,
+    website   text,
+    notes     text,
+    add_gst   boolean NOT NULL DEFAULT false,      -- their prices are before GST
+    archived  boolean NOT NULL DEFAULT false
+  );
+
+  -- Exactly what you buy from each supplier, so reorders are the right thing.
+  CREATE TABLE IF NOT EXISTS supplier_items (
+    id               serial PRIMARY KEY,
+    supplier_id      int NOT NULL REFERENCES suppliers(id),
+    supply_id        int REFERENCES supplies(id),
+    name             text NOT NULL,
+    spec             text,
+    pack_units       numeric(12,2) NOT NULL DEFAULT 1,   -- supply units per pack you order
+    pack_price_cents int,
+    archived         boolean NOT NULL DEFAULT false
+  );
+
+  CREATE TABLE IF NOT EXISTS purchase_orders (
+    id            serial PRIMARY KEY,
+    supplier_id   int NOT NULL REFERENCES suppliers(id),
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    status        text NOT NULL DEFAULT 'draft',   -- draft | ordered | received | cancelled
+    ordered_at    timestamptz,
+    expected_on   date,
+    received_at   timestamptz,
+    freight_cents int NOT NULL DEFAULT 0,
+    invoice_ref   text,
+    notes         text
+  );
+  CREATE TABLE IF NOT EXISTS po_lines (
+    id               serial PRIMARY KEY,
+    po_id            int NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+    supplier_item_id int REFERENCES supplier_items(id),
+    supply_id        int REFERENCES supplies(id),
+    name             text NOT NULL,
+    packs            numeric(12,2) NOT NULL DEFAULT 1,
+    pack_units       numeric(12,2) NOT NULL DEFAULT 1,
+    pack_price_cents int
+  );
+  `,
+  // 6 — batch costing: your hours and one-off extras per batch
+  `
+  ALTER TABLE batches ADD COLUMN IF NOT EXISTS labour_h numeric(6,2);
+  ALTER TABLE batches ADD COLUMN IF NOT EXISTS extra_cents int;
+  ALTER TABLE batches ADD COLUMN IF NOT EXISTS extra_note text;
   `
 ];
 

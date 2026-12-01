@@ -1,4 +1,13 @@
 /**
+ * Weekly summary + morning jobs email — Vercel Cron
+ * ----------------------------------------------------------------------------
+ * /api/digest            Sunday ~5:30 pm: last week's sales, stock, next batch.
+ * /api/digest?type=daily Every morning ~6:30 am: what the batches need today
+ *                        (marinade out, off the dryer, pack), checks due today,
+ *                        direct orders due, supplies to reorder. Only sent when
+ *                        there's something on. Switch off in Settings.
+ *
+ * (original header below)
  * Weekly summary email — Vercel Cron
  * ----------------------------------------------------------------------------
  * Runs every Sunday at about 5:30 pm NZ time (see "crons" in vercel.json), in
@@ -10,6 +19,8 @@
  */
 import { hasDb } from './_lib/db.js';
 import { overview } from './boss.js';
+import { fsSettings } from './_lib/safety-db.js';
+import { todaysReminders } from './_lib/safety.js';
 import { sendMail, wrapEmail, esc, mailReady } from './_lib/mail.js';
 
 const money = c => '$' + (c / 100).toFixed(2);
@@ -21,6 +32,7 @@ export async function GET(request) {
   if (!hasDb() || !mailReady()) return new Response('Not set up', { status: 200 });
 
   const o = await overview();
+  if (new URL(request.url).searchParams.get('type') === 'daily') return daily(o);
   const n = o.numbers;
   const row = (a, b) => `<tr><td style="padding:6px 0;color:#6b5b49">${esc(a)}</td><td style="padding:6px 0;text-align:right;font-weight:bold">${esc(b)}</td></tr>`;
   const stockRows = o.products.filter(p => !p.hidden).map(p => row(p.label, `${p.onHand} bag${p.onHand === 1 ? '' : 's'}`)).join('');
@@ -38,5 +50,47 @@ export async function GET(request) {
 
   await sendMail({ subject: `Your week: ${money(n.d7.cents)} from ${n.d7.units} bags`, html: wrapEmail('Weekly summary', blocks),
     text: `Sales this week ${money(n.d7.cents)} (${n.d7.units} bags).` });
+  return new Response('sent', { status: 200 });
+}
+
+/* ---------------------------------------------------------------- morning email */
+const clock = d => new Date(d).toLocaleString('en-NZ', { timeZone: 'Pacific/Auckland', weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
+async function daily(o) {
+  if (o.settings.dailyEmail === false) return new Response('off', { status: 200 });
+  const today = o.today, end = new Date(Date.now() + 26 * 3.6e6);   // today and early tomorrow
+  const jobs = [];
+  const fs = await fsSettings();
+  const minH = fs.limits?.marinateMinH ?? 10;
+  for (const b of o.batches) {
+    const t = o.safety?.batches?.[b.id]?.times || {};
+    if (b.status === 'marinating') {
+      const start = t.marinate_start || b.marinate_at;
+      if (start) { const ready = new Date(new Date(start).getTime() + minH * 3.6e6); if (ready <= end) jobs.push(`${b.code}: out of the marinade from ${clock(ready)}`); }
+    }
+    if (b.status === 'drying') {
+      const start = t.drying_start || b.drying_at, target = Number(b.drying_target_h) || o.settings.dryTargetHours || 96;
+      if (start) {
+        const due = new Date(new Date(start).getTime() + target * 3.6e6);
+        if (due <= end) jobs.push(`${b.code}: off the dryer ${due <= new Date() ? 'now (was due ' + clock(due) + ')' : 'around ' + clock(due)}`);
+      }
+    }
+    if (b.status === 'ready') jobs.push(`${b.code}: ready to pack`);
+  }
+  const checks = fs.remindersOn ? todaysReminders(fs.reminders) : [];
+  const trade = o.trade || {};
+  const due = (trade.dueToday || []).map(d => `${d.name}: ${d.items}${d.paid ? '' : ' (not paid yet)'}`);
+  const reorder = o.alerts.filter(a => a.kind === 'reorder').map(a => a.text.replace(/^Reorder /, ''));
+  if (!jobs.length && !checks.length && !due.length && !reorder.length) return new Response('nothing today', { status: 200 });
+
+  const list = (title, items) => items.length ? `<h2 style="font-size:15px;margin:16px 0 6px">${esc(title)}</h2><ul style="margin:0;padding-left:18px">${items.map(i => `<li style="margin:4px 0">${esc(i)}</li>`).join('')}</ul>` : '';
+  const html = wrapEmail(`Today: ${new Date(today + 'T12:00:00Z').toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}`, [
+    list('Batches', jobs),
+    list('Checks due', checks.map(c => `${c.title} · ${c.time}`)),
+    list('Orders due today', due),
+    list('Running low', reorder),
+    '<p style="margin:18px 0 0;color:#6b5b49">Open the Dispatch app to log it as you go.</p>'
+  ]);
+  await sendMail({ subject: jobs.length ? `Today: ${jobs[0]}` : 'Today’s checks', html, text: [...jobs, ...checks.map(c => c.title), ...due].join('\n') });
   return new Response('sent', { status: 200 });
 }

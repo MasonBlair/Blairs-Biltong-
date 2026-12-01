@@ -11,6 +11,8 @@ export const DEFAULT_SETTINGS = {
   bestBeforeWarnDays: 21,
   emailAlerts: true,
   batchLeadDays: 6,         // slice Monday → packed by the weekend
+  dryTargetHours: 96,       // usual time on the dryer before checking it's done
+  dailyEmail: true,         // morning email with the day's batch jobs and checks
   nextBatchNo: 1
 };
 
@@ -39,6 +41,18 @@ export async function seed(c) {
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
     await c.query(`INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`,
       [key, JSON.stringify(value)]);
+  }
+  // Suppliers you already use (from your Pack Fresh invoice #25793, Oct 2026).
+  const { rows: ts } = await c.query(`SELECT value FROM settings WHERE key = 'tradeSeeded'`).catch(() => ({ rows: [{}] }));
+  if (!ts.length) {
+    const { rows: [pf] } = await c.query(
+      `INSERT INTO suppliers (name, contact, phone, email, website, notes, add_gst) VALUES ($1,$2,$3,$4,$5,$6,true) RETURNING id`,
+      ['Pack Fresh (PouchShop)', 'Nikki', '0800 005 868', 'orders@packfresh.co.nz', 'packfresh.co.nz',
+       'Cash sale: pay before dispatch. Credit account form sent Oct 2026. Food safety declaration covers all pouches.']);
+    await c.query(`INSERT INTO supplier_items (supplier_id, name, spec, pack_units, pack_price_cents) VALUES ($1,$2,$3,250,7025)`,
+      [pf.id, 'SU1C/BNP clear-front pouch', 'Clear front / brown paper back stand-up pouch with zip, 70 g (110 × 170 mm). Sold in 250s.']);
+    await c.query(`INSERT INTO suppliers (name, notes) VALUES ('Kaan''s Catering Supplies', 'Beef (topside, silverside). Ordering through RFK''s account.')`);
+    await c.query(`INSERT INTO settings (key, value) VALUES ('tradeSeeded', 'true')`);
   }
   const { rows } = await c.query(`SELECT value FROM settings WHERE key = 'suppliesSeeded'`);
   if (!rows.length) {

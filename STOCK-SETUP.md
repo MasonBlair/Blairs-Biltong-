@@ -59,3 +59,30 @@ Files: `api/_lib/safety.js` (forms, limits, checks, reminders), `api/_lib/safety
 - Numbers → Money: what customers paid, Stripe fees, what you received, postage, cost to make the biltong (from your batches' cost per 100 g), and profit.
 
 File: `api/_lib/finance.js`.
+
+## Labels (Batches → Labels, or Make labels on a batch)
+
+- Back-of-pack labels with the batch number and best-before filled in, drawn at the printer's resolution (203 or 300 dpi) in pure black and white for thermal printers.
+- Label size per bag size: 50×80, 70×100, 70×50, 50×70, 40×60 or custom. Tall labels stack everything; wide labels put the nutrition panel on the right. Text shrinks to fit.
+- Save as one PDF (a page per label, plus spares) or one image per size, then share straight to the printer app.
+- Wording lives in `api/_lib/labels.js` (back_label v3.0) and can be edited under Label wording. Dry Heat is flagged until its wording is approved.
+
+## Order tracker (Orders → Direct / Suppliers)
+
+- **Direct:** orders that don't come through the website. New → Packed (bags come out of stock, tagged to batches) → Delivered. Paid tracked separately; Today shows orders due and money owed. Open orders hold their bags, so the shop won't sell them twice. Pre-orders wait for the next batch.
+- **Suppliers:** suppliers and exact item specs, a shopping list from low supplies and the next batch's needs, purchase orders with a copyable order message, and "Arrived" to receive into supplies at the real cost per unit (freight share and GST included).
+
+## Drying target and morning email
+
+- Each drying batch counts down to when it should come off (Settings → Drying time, or per batch in Details).
+- About 6:30 am each day, an email lists what the batches need today, checks due and orders due (second cron in `vercel.json`, needs `CRON_SECRET`). Switch off in Settings → Morning email.
+
+Files: `api/_lib/labels.js`, `api/_lib/trade.js`.
+
+## Batch costs and margins (Numbers → Cost and margin, and Money on each batch)
+
+- **My costs:** hourly rate, usual hours per batch, power (blank until you pay it), running costs (weekly/monthly/yearly), and quick pricing for supplies and meat that are still blank. Pricing a supply also costs earlier batches that used it.
+- **Each batch:** cost to make, split into meat, marinade & spice, pouches & labels, power, extras and your time. Cost per 100 g, cost and keep per bag size, how much has been paid back, profit so far, and profit if the rest sells. Per batch you can set your hours and any extra costs.
+- **Numbers:** what you keep per bag on the website (after Stripe and postage) or direct, with or without your time; batches compared; profit per bag by channel; running costs and how many bags a month cover them; a price planner for trying wholesale prices.
+
+File: `api/_lib/costing.js`. Migration 6 adds `labour_h`, `extra_cents`, `extra_note` to batches.

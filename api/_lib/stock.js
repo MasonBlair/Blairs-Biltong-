@@ -124,10 +124,24 @@ export async function countTo(c, { sku, counted, reasonIfShort = 'honesty', ref 
  * What the public shop is allowed to know: in stock or not, and a number only
  * when it's low. `live` false means "not using tracked stock yet".
  */
+/** Bags promised on open direct orders (not pre-orders): not for sale online. */
+async function reserved() {
+  const { rows } = await q(`SELECT i->>'sku' AS sku, SUM((i->>'qty')::int)::int AS qty
+                              FROM direct_orders o, jsonb_array_elements(o.items) i
+                             WHERE o.status = 'new' AND NOT o.preorder GROUP BY 1`);
+  return Object.fromEntries(rows.map(r => [r.sku, r.qty]));
+}
+
+/** On hand minus bags already promised to direct orders. */
+export async function sellable() {
+  const [have, res] = await Promise.all([onHand(), reserved()]);
+  return Object.fromEntries(Object.entries(have).map(([k, n]) => [k, n - (res[k] || 0)]));
+}
+
 export async function availability() {
   const s = await getSettings();
   const { rows: prods } = await q('SELECT sku, hidden FROM products');
-  const have = await onHand();
+  const have = await sellable();
   const items = {};
   for (const p of prods) {
     if (!CATALOGUE[p.sku]) continue;
@@ -147,7 +161,7 @@ export async function isLive() {
 export async function checkCart(lines) {
   const a = await availability();
   if (!a.live) return;
-  const have = await onHand();
+  const have = await sellable();
   for (const { sku, qty } of lines) {
     const item = a.items[sku];
     if (!item?.available) throw new Error(`OUT_OF_STOCK:${sku}:0`);

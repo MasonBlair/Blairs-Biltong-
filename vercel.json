@@ -32,6 +32,10 @@
     {
       "path": "/api/digest",
       "schedule": "30 4 * * 0"
+    },
+    {
+      "path": "/api/digest?type=daily",
+      "schedule": "30 17 * * *"
     }
   ]
 }

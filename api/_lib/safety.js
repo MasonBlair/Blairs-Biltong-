@@ -360,3 +360,11 @@ export function releaseChecks(S, openCorrective) {
     { label: 'Corrective actions closed', ok: openCorrective === 0 }
   ];
 }
+
+/** Reminders scheduled for today (NZ), for the morning email. */
+export function todaysReminders(reminders, now = new Date()) {
+  const { ymd, wd } = nzParts(now);
+  const dom = Number(ymd.slice(8));
+  return (reminders || []).filter(r => r.enabled && (r.freq === 'monthly' ? dom === Number(r.monthDay || 1) : (r.days || []).includes(wd)))
+    .sort((a, b) => a.time.localeCompare(b.time)).map(r => ({ title: r.title, time: r.time }));
+}

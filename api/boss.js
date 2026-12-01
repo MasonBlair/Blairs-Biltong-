@@ -23,7 +23,13 @@ import {
   printToken, readPrintToken, printHtml, exportAll
 } from './_lib/safety-db.js';
 import { syncFinance, financeRows } from './_lib/finance.js';
+import { labelCopy, cleanLabelCopy } from './_lib/labels.js';
+import {
+  tradeSummary, directView, saveCustomer, saveOrder, orderStatus, orderPaid,
+  supplierView, saveSupplier, saveSupplierItem, addToOrder, updateLine, orderPlaced, receiveOrder, poUpdate
+} from './_lib/trade.js';
 import { savePostage, postageCents } from './mark-shipped.js';
+import { economics, marginPicture, costGaps, cleanCosting } from './_lib/costing.js';
 
 const SALE_REASONS = ['online', 'honesty', 'pickup', 'wholesale'];
 const BAG_SIZES = Object.keys(meta.SIZES).map(Number);
@@ -56,6 +62,8 @@ export async function GET(request) {
   if (!hasDb()) return json({ error: 'no_db' }, 503);
   try {
     if (url.searchParams.get('safety')) return json(await safetyView());
+    if (url.searchParams.get('trade') === 'direct') return json(await directView());
+    if (url.searchParams.get('trade') === 'suppliers') return json(await supplierView());
     if (url.searchParams.get('record')) return json(await batchRecord(int(url.searchParams.get('record'))));
     if (url.searchParams.get('batch')) return json(await batchDetail(int(url.searchParams.get('batch'))));
     if (url.searchParams.get('sku')) return json(await skuDetail(url.searchParams.get('sku')));
@@ -122,15 +130,22 @@ export async function overview() {
   }));
 
   const numbers = buildNumbers({ today, sales, products, batches, settings: s, money });
+  const econ = await economics({ batches, supplies, settings: s, avgYield: numbers.avgYield });
+  for (const b of batches) b.econ = econ.byBatch[b.id];
+  numbers.margin = marginPicture({ batches, econ, money });
+  numbers.gaps = costGaps({ batches, supplies, econ });
+  numbers.costing = econ.cfg;
   const safety = await safetySummary(batches.map(b => b.id));
-  const alerts = buildAlerts({ today, products, batches, supplies, settings: s, numbers, safety });
+  const trade = await tradeSummary();
+  for (const p of products) { p.reserved = trade.reserved[p.sku] || 0; p.preordered = trade.preorders[p.sku] || 0; }
+  const alerts = buildAlerts({ today, products, batches, supplies, settings: s, numbers, safety, trade });
 
   return {
     today, settings: s, mailReady: mailReady(),
     flavours: Object.entries(meta.FLAVOURS).map(([id, f]) => ({ id, label: f.label })),
     sizes: BAG_SIZES.map(g => ({ grams: g, label: meta.SIZE_LABELS[g], cents: meta.SIZES[g] })),
     reasons: { out: OUT_REASONS, in: IN_REASONS, labels: REASON_LABELS },
-    products, batches, supplies, numbers, alerts, safety,
+    products, batches, supplies, numbers, alerts, safety, trade, labels: labelCopy(s.labelCopy),
     recent: recent.map(m => ({ ...m, label: skuLabel(m.sku), reasonLabel: REASON_LABELS[m.reason] || m.reason })),
     waitlist: Object.fromEntries(wl.map(r => [r.flavour, r.n]))
   };
@@ -239,8 +254,10 @@ function buildNumbers({ today, sales, products, batches, settings, money = [] })
   };
 }
 
-function buildAlerts({ today, products, batches, supplies, settings, numbers, safety }) {
+function buildAlerts({ today, products, batches, supplies, settings, numbers, safety, trade }) {
   const out = [];
+  for (const d of trade?.dueToday || []) out.push({ key: `due:${d.id}`, level: 'warn', tab: 'orders', seg: 'direct', text: `${d.name} is due ${d.due < today ? 'since ' + d.due : 'today'}: ${d.items}.` });
+  if (trade?.owedOrders) out.push({ key: `owed:${trade.owed}`, level: 'info', tab: 'orders', seg: 'direct', text: `${trade.owedOrders} delivered order${trade.owedOrders > 1 ? 's' : ''} not paid yet: $${(trade.owed / 100).toFixed(2)} owed.` });
   for (const c of safety?.openCorrective || []) out.push({ key: `ca:${c.id}`, fixed: true, level: 'bad', tab: 'safety', text: `Open corrective action: ${String(c.what || '').slice(0, 70)}` });
   for (const f of safety?.recentFails || []) {
     if (f.kind === 'corrective') continue;
@@ -277,8 +294,16 @@ function buildAlerts({ today, products, batches, supplies, settings, numbers, sa
     else if (s.reorder_at != null && s.on_hand <= s.reorder_at) out.push({ key: `reorder:${s.id}`, kind: 'reorder', supplyId: s.id, level: 'warn', tab: 'supplies', text: `Reorder ${s.name}: ${fmt(s.on_hand)} ${s.unit} left.` });
   }
   for (const b of batches) {
-    if (b.status === 'drying' && b.drying_on && daysBetween(b.drying_on, today) >= 4)
-      out.push({ key: `drying:${b.id}`, level: 'info', tab: 'batches', text: `${b.code} has been drying ${daysBetween(b.drying_on, today)} days. Check it and move it on.` });
+    if (b.status === 'drying') {
+      const start = safety?.batches?.[b.id]?.times?.drying_start || b.drying_at;
+      const target = Number(b.drying_target_h) || settings.dryTargetHours || 96;
+      if (start) {
+        const due = new Date(new Date(start).getTime() + target * 3.6e6);
+        if (due <= new Date()) out.push({ key: `dryingdue:${b.id}`, level: 'warn', tab: 'batches',
+          text: `${b.code} was due off the dryer ${due.toLocaleString('en-NZ', { timeZone: 'Pacific/Auckland', weekday: 'short', hour: 'numeric', minute: '2-digit' })}. Check it.` });
+      } else if (b.drying_on && daysBetween(b.drying_on, today) >= 4)
+        out.push({ key: `drying:${b.id}`, level: 'info', tab: 'batches', text: `${b.code} has been drying ${daysBetween(b.drying_on, today)} days. Check it and move it on.` });
+    }
     if (b.status === 'ready') out.push({ key: `ready:${b.id}`, level: 'info', tab: 'batches', text: `${b.code} is ready to pack.` });
   }
   if (numbers.forecast?.overdue) out.push({ key: 'forecast', level: 'warn', tab: 'numbers', text: `At this pace you’ll run out around ${numbers.forecast.runOut}. Start a batch now.` });
@@ -434,6 +459,10 @@ const ACTIONS = {
     if ('cut' in f) put('cut', clean(f.cut, 60));
     if ('meatCost' in f) put('meat_cost_cents', f.meatCost === '' || f.meatCost == null ? null : Math.round(num(f.meatCost) * 100));
     if ('driedKg' in f) put('dried_kg', num(f.driedKg));
+    if ('labourH' in f) { const n = num(f.labourH); if (n != null && (n < 0 || n > 200)) fail('Hours should be 0 to 200'); put('labour_h', n); }
+    if ('extraCost' in f) { const n = num(String(f.extraCost ?? '').replace(/[$,\s]/g, '')); if (n != null && (n < 0 || n > 100000)) fail('Check the extra cost'); put('extra_cents', n == null ? null : Math.round(n * 100)); }
+    if ('extraNote' in f) put('extra_note', clean(f.extraNote, 120));
+    if ('dryingTargetH' in f) { const n = num(f.dryingTargetH); if (n != null && (n < 6 || n > 400)) fail('Drying target should be 6 to 400 hours'); put('drying_target_h', n); }
     if ('rawKg' in f) { const r = num(f.rawKg); if (!(r > 0)) fail('Raw weight must be more than 0'); put('raw_kg', r); }
     if ('bestBefore' in f && isDate(f.bestBefore)) put('best_before', f.bestBefore);
     for (const [k, col] of [['marinateAt', 'marinate_at'], ['dryingAt', 'drying_at']]) {
@@ -525,11 +554,30 @@ const ACTIONS = {
       if (patch.live && !was.live) patch.liveSince = new Date().toISOString();
     }
     if ('emailAlerts' in b) patch.emailAlerts = Boolean(b.emailAlerts);
+    if ('dailyEmail' in b) patch.dailyEmail = Boolean(b.dailyEmail);
+    if ('dryTargetHours' in b) { const n = int(b.dryTargetHours); if (n == null || n < 6 || n > 400) fail('Drying time should be 6 to 400 hours'); patch.dryTargetHours = n; }
     for (const k of ['showLeftUnder', 'shelfLifeMonths', 'bestBeforeWarnDays', 'batchLeadDays']) {
       if (k in b) { const n = int(b[k]); if (n == null || n < 0 || n > 365) fail('Check the numbers'); patch[k] = n; }
     }
     await setSettings(c, patch);
     return { msg: 'Settings saved' };
+  },
+
+  /* ---- costing ---- */
+  async 'costing-save'(c, b) {
+    await setSettings(c, { costing: cleanCosting(b, fail) });
+    return { msg: 'Costs saved' };
+  },
+  /** Price a supply from what a pack cost: $price for `per` units. Fills in batches that used it unpriced. */
+  async 'supply-cost'(c, b) {
+    const id = int(b.id), price = num(String(b.price ?? '').replace(/[$,\s]/g, '')), per = num(b.per);
+    if (price == null || price < 0) fail('Enter what it cost');
+    if (!(per > 0)) fail('Enter how many it was for');
+    const cents = price * 100 / per;
+    const { rowCount } = await c.query('UPDATE supplies SET cost_cents = $2 WHERE id = $1', [id, cents]);
+    if (!rowCount) fail('Supply not found');
+    const { rowCount: filled } = await c.query('UPDATE supply_moves SET cost_cents = $2 WHERE supply_id = $1 AND cost_cents IS NULL', [id, cents]);
+    return { msg: filled ? `Saved. ${filled} earlier use${filled > 1 ? 's' : ''} now costed too.` : 'Saved' };
   },
 
   /* ---- food safety records ---- */
@@ -541,6 +589,26 @@ const ACTIONS = {
   async 'fs-void'(c, b) { return voidRecord(c, b, fail); },
   async 'fs-skip'(c, b) { return skipReminder(c, b, fail); },
   async 'fs-settings'(c, b) { return saveFsSettings(c, b, fail); },
+
+  /* ---- order tracker ---- */
+  'customer-save': (c, b) => saveCustomer(c, b, fail),
+  'order-save': (c, b) => saveOrder(c, b, fail),
+  'order-status': (c, b) => orderStatus(c, b, fail),
+  'order-paid': (c, b) => orderPaid(c, b),
+  'supplier-save': (c, b) => saveSupplier(c, b, fail),
+  'supplier-item-save': (c, b) => saveSupplierItem(c, b, fail),
+  'po-add': (c, b) => addToOrder(c, b, fail),
+  'po-line': (c, b) => updateLine(c, b, fail),
+  'po-ordered': (c, b) => orderPlaced(c, b, fail),
+  'po-receive': (c, b) => receiveOrder(c, b, fail),
+  'po-update': (c, b) => poUpdate(c, b, fail),
+
+  /* ---- label wording and printer settings ---- */
+  async 'labels-save'(c, b) {
+    const s = await getSettings(c);
+    await setSettings(c, { labelCopy: cleanLabelCopy(b, labelCopy(s.labelCopy)) });
+    return { msg: 'Label settings saved' };
+  },
 
   /* ---- needs-attention list ---- */
   async 'alert-snooze'(c, b) {

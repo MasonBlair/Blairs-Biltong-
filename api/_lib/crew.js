@@ -26,9 +26,10 @@ const same = (a, b) => {
 };
 /** 'boss' | 'lara' | null */
 export function crewRole(request) {
-  const given = request.headers.get('x-crew-key') || request.headers.get('x-dispatch-key') || '';
-  if (same(given, process.env.DISPATCH_PASSWORD || '')) return 'boss';
-  if (same(given, process.env.LARA_PASSWORD || '')) return 'lara';
+  // Trimmed so a stray space pasted into Vercel (or typed on the phone) doesn't lock anyone out.
+  const given = (request.headers.get('x-crew-key') || request.headers.get('x-dispatch-key') || '').trim();
+  if (same(given, (process.env.DISPATCH_PASSWORD || '').trim())) return 'boss';
+  if (same(given, (process.env.LARA_PASSWORD || '').trim())) return 'lara';
   return null;
 }
 

@@ -19,7 +19,7 @@ export const FS_DEFAULTS = {
   units: ['Chiller'],                     // fridges / chillers you log
   limits: {
     chillerMax: 5,                        // °C, meat storage and marinating (CCP 1 support)
-    thickMax: 17,                         // mm, thickest slice (15 ± 2)
+    thickMax: 20,                         // mm, thickest slice (17 ± 3, so 14–20 mm)
     saltMinPerKg: 30,                     // g/kg, CCP 1 critical limit (recipe target 40)
     marinateMinH: 10,                     // hours at ≤ 5 °C, CCP 1
     awMax: 0.85,                          // CCP 2

@@ -516,9 +516,9 @@ function sheetArrived(j) {
     <button class="btn green big full" data-submit style="margin-top:16px">It’s here, add to stock</button>
     <button class="btn ghost full" data-do="close" style="margin-top:6px">Not yet</button>`, root => {
     $('[data-submit]', root).addEventListener('click', async e => {
-      e.currentTarget.disabled = true;
+      const btn = e.currentTarget; btn.disabled = true;
       const r = await api('/api/crew', { action: 'arrived', jobId: j.id, poId: j.data.poId });
-      e.currentTarget.disabled = false;
+      btn.disabled = false;
       if (!r.ok) return showErr(root, r.data.error);
       finish(r.data);
     });
@@ -564,11 +564,11 @@ function sheetCustom(j) {
     <label class="f" for="dn">Anything Mason should know? <span class="muted">(optional)</span></label>
     <textarea class="in" id="dn" data-k="note" placeholder="e.g. Ordered from Temu, arriving next week"></textarea>
     <button class="btn green big full" data-submit style="margin-top:16px">Done!</button>
-    ${boss ? `<button class="btn ghost full" data-drop style="margin-top:6px">Remove this job</button>` : ''}`, root => {
+    ${boss ? `<div class="row2" style="margin-top:8px"><button class="btn" data-edit-job="${j.id}">Edit job</button><button class="btn ghost" data-drop>Remove job</button></div>` : ''}`, root => {
     $('[data-submit]', root).addEventListener('click', async e => {
-      e.currentTarget.disabled = true;
+      const btn = e.currentTarget; btn.disabled = true;
       const r = await api('/api/crew', { action: 'job-done', id: j.id, note: $('[data-k="note"]', root).value });
-      e.currentTarget.disabled = false;
+      btn.disabled = false;
       if (!r.ok) return showErr(root, r.data.error);
       finish(r.data);
     });
@@ -619,9 +619,9 @@ function sheetAsk() {
     <button class="btn sky big full" data-submit style="margin-top:14px">Send question</button>`, root => {
     $('[data-k="q"]', root).focus();
     $('[data-submit]', root).addEventListener('click', async e => {
-      e.currentTarget.disabled = true;
+      const btn = e.currentTarget; btn.disabled = true;
       const r = await api('/api/crew', { action: 'ask', question: $('[data-k="q"]', root).value });
-      e.currentTarget.disabled = false;
+      btn.disabled = false;
       if (!r.ok) return showErr(root, r.data.error);
       closeSheet(); toast(r.data.msg); load();
     });
@@ -773,6 +773,26 @@ function viewMoney() {
   return h;
 }
 
+/* Boss: change a job after it's been hung on her rack */
+function sheetEditJob(id) {
+  const j = state.data.jobs.find(x => x.id === id); if (!j) return;
+  const pts = [5, 10, 20, 30].includes(j.points) ? [5, 10, 20, 30] : [5, 10, 20, 30, j.points].sort((a, b) => a - b);
+  openSheet(`${head('✏️', 'Edit job', 'Changes show on her rack straight away.')}
+    <label class="f" for="et">What’s the job?</label><input class="in" id="et" value="${esc(j.title)}">
+    <label class="f" for="en">Details <span class="muted">(optional)</span></label><textarea class="in" id="en">${esc(j.note || '')}</textarea>
+    <div class="row2"><div><label class="f" for="ed">By when?</label><input class="in" id="ed" type="date" value="${esc(j.due_on || '')}"></div>
+      <div><label class="f" for="ep">Points</label><select class="in" id="ep">${pts.map(p => `<option value="${p}" ${p === j.points ? 'selected' : ''}>${p}</option>`).join('')}</select></div></div>
+    <button class="btn saffron big full" data-submit style="margin-top:16px">Save changes</button>`, root => {
+    $('[data-submit]', root).addEventListener('click', async e => {
+      const btn = e.currentTarget; btn.disabled = true;
+      const r = await api('/api/crew', { action: 'job-edit', id, title: $('#et', root).value, note: $('#en', root).value, dueOn: $('#ed', root).value, points: +$('#ep', root).value });
+      btn.disabled = false;
+      if (!r.ok) return showErr(root, r.data.error);
+      closeSheet(); toast(r.data.msg); load();
+    });
+  });
+}
+
 /* ------------------------------------------------------------ BOSS */
 function viewBoss() {
   const d = state.data, f = d.facts;
@@ -787,7 +807,7 @@ function viewBoss() {
       ${pack.length ? `<label class="f">Is it a restock? <span class="muted">(gives her the order steps)</span></label><select class="in" id="js"><option value="">No, just a job</option>${pack.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>` : ''}
       <button class="btn saffron big full" id="jsend" style="margin-top:16px">Hang it on her rack</button></div>`;
   if (qs.length) h += `<div class="sec"><h2>Her questions</h2></div>` + qs.map(i => `<div class="kcard q"><button data-edit="${i.id}"><span class="em">❓</span><span class="t">${esc(i.title)}</span><span class="chev">Answer</span></button></div>`).join('');
-  if (d.jobs.length) h += `<div class="sec"><h2>On her rack</h2></div><div class="card">${d.jobs.map(j => `<div class="done-row"><span>${EMOJI[j.kind] || '⭐'}</span><span class="t">${esc(j.title)}${j.auto_key ? ' <span class="muted small">(automatic)</span>' : ''}</span>${j.auto_key ? '' : `<button class="x" data-drop-job="${j.id}">Remove</button>`}</div>`).join('')}</div>`;
+  if (d.jobs.length) h += `<div class="sec"><h2>On her rack</h2></div><div class="card">${d.jobs.map(j => `<div class="done-row"><span>${EMOJI[j.kind] || '⭐'}</span><span class="t">${esc(j.title)}${j.auto_key ? ' <span class="muted small">(automatic)</span>' : ''}</span>${j.auto_key ? '' : `<button class="btn sm" data-edit-job="${j.id}">Edit</button> <button class="x" data-drop-job="${j.id}">Remove</button>`}</div>`).join('')}</div>`;
   h += `<p class="small muted" style="margin:18px 6px">Automatic jobs appear by themselves: restocks when packaging hits its reorder point (set it on the Stock tab in Dispatch), missing prices, and checking deliveries she ordered. They disappear when sorted.</p>`;
   return h;
 }
@@ -805,6 +825,7 @@ document.addEventListener('click', async e => {
   const us = t.closest('[data-undo-spend]'); if (us) { if (!confirm('Remove this from the list?')) return; const r = await api('/api/crew', { action: 'spend-delete', id: +us.dataset.undoSpend }); toast(r.ok ? 'Removed' : r.data.error); return load(); }
   const se = t.closest('[data-settle]'); if (se) { const r = await api('/api/crew', { action: 'spend-settle', id: +se.dataset.settle }); toast(r.ok ? r.data.msg : r.data.error); return load(); }
   if (t.closest('[data-settle-all]')) { const ids = state.data.money.spends.filter(s => s.paidBy === 'lara' && !s.settledAt).map(s => s.id); const r = await api('/api/crew', { action: 'spend-settle', ids }); toast(r.ok ? r.data.msg : r.data.error); return load(); }
+  const ej = t.closest('[data-edit-job]'); if (ej && state.data.role === 'boss') { const id = +ej.dataset.editJob; if ($('#sheet').classList.contains('on')) { closeSheet(); return setTimeout(() => sheetEditJob(id), 300); } return sheetEditJob(id); }
   const dj = t.closest('[data-drop-job]'); if (dj) { await api('/api/crew', { action: 'job-drop', id: +dj.dataset.dropJob }); toast('Job removed'); return load(); }
   if (t.closest('#jsend')) {
     const r = await api('/api/crew', { action: 'job-add', title: $('#jt').value, note: $('#jn').value, dueOn: $('#jd').value, points: +$('#jp').value, supplyId: $('#js')?.value || null });

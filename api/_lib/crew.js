@@ -271,6 +271,17 @@ export const CREW_ACTIONS = {
       [kind, title, clean(b.note, 600), JSON.stringify(supplyId ? { supplyId } : {}), pts, isDate(b.dueOn) ? b.dueOn : null]);
     return { msg: 'Sent to Lara' };
   },
+  async 'job-edit'(c, b, fail) {
+    const id = int(b.id);
+    const title = clean(b.title, 90); if (!title) fail('Give the job a name');
+    const { rows: [j] } = await c.query(`SELECT auto_key FROM crew_jobs WHERE id = $1 AND status = 'open'`, [id]);
+    if (!j) fail('That job isn’t on her rack any more');
+    if (j.auto_key) fail('Automatic jobs update themselves, so they can’t be edited');
+    const pts = Math.min(50, Math.max(5, int(b.points) || 10));
+    await c.query(`UPDATE crew_jobs SET title = $2, note = $3, due_on = $4, points = $5 WHERE id = $1`,
+      [id, title, clean(b.note, 600), isDate(b.dueOn) ? b.dueOn : null, pts]);
+    return { msg: 'Job updated' };
+  },
   async 'job-drop'(c, b) {
     await c.query(`UPDATE crew_jobs SET status = 'dropped', done_at = now() WHERE id = $1 AND status = 'open'`, [int(b.id)]);
     return { msg: 'Job removed' };
@@ -302,4 +313,4 @@ export const CREW_ACTIONS = {
     return { msg: 'Removed' };
   }
 };
-export const BOSS_ONLY = new Set(['job-add', 'job-drop', 'info-save', 'info-delete', 'spend-settle']);
+export const BOSS_ONLY = new Set(['job-add', 'job-edit', 'job-drop', 'info-save', 'info-delete', 'spend-settle']);

@@ -54,6 +54,15 @@ export async function seed(c) {
     await c.query(`INSERT INTO suppliers (name, notes) VALUES ('Kaan''s Catering Supplies', 'Beef (topside, silverside). Ordering through RFK''s account.')`);
     await c.query(`INSERT INTO settings (key, value) VALUES ('tradeSeeded', 'true')`);
   }
+  // Lara's know-how library: starter cards (Mason can edit or add more from Boss mode).
+  const { rows: cs } = await c.query(`SELECT value FROM settings WHERE key = 'crewSeeded'`).catch(() => ({ rows: [{}] }));
+  if (!cs.length) {
+    const { CREW_INFO } = await import('./crew-info.js');
+    for (const [i, [topic, emoji, title, body]] of CREW_INFO.entries()) {
+      await c.query(`INSERT INTO crew_info (topic, emoji, title, body, sort) VALUES ($1,$2,$3,$4,$5)`, [topic, emoji, title, body, (i + 1) * 10]);
+    }
+    await c.query(`INSERT INTO settings (key, value) VALUES ('crewSeeded', 'true')`);
+  }
   const { rows } = await c.query(`SELECT value FROM settings WHERE key = 'suppliesSeeded'`);
   if (!rows.length) {
     for (const [name, category, unit, autoUse, per, sort] of SUPPLIES) {

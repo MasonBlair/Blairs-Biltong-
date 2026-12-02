@@ -261,6 +261,48 @@ const MIGRATIONS = [
   ALTER TABLE batches ADD COLUMN IF NOT EXISTS labour_h numeric(6,2);
   ALTER TABLE batches ADD COLUMN IF NOT EXISTS extra_cents int;
   ALTER TABLE batches ADD COLUMN IF NOT EXISTS extra_note text;
+  `,
+  // 7 — Lara's HQ: her jobs, money she's spent for the business, and the know-how library
+  `
+  CREATE TABLE IF NOT EXISTS crew_jobs (
+    id         serial PRIMARY KEY,
+    kind       text NOT NULL DEFAULT 'custom',   -- restock | costs | arrived | custom
+    title      text NOT NULL,
+    note       text,
+    data       jsonb NOT NULL DEFAULT '{}',
+    auto_key   text,                             -- jobs the app makes itself (so they're never doubled up)
+    points     int  NOT NULL DEFAULT 10,
+    due_on     date,
+    status     text NOT NULL DEFAULT 'open',     -- open | done | dropped
+    created_at timestamptz NOT NULL DEFAULT now(),
+    done_at    timestamptz,
+    done_note  text
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS crew_jobs_auto_idx ON crew_jobs (auto_key) WHERE status = 'open';
+
+  CREATE TABLE IF NOT EXISTS crew_spends (
+    id           serial PRIMARY KEY,
+    at           timestamptz NOT NULL DEFAULT now(),
+    what         text NOT NULL,
+    supplier     text,
+    amount_cents int  NOT NULL,                  -- total paid, GST included
+    paid_by      text NOT NULL DEFAULT 'lara',   -- lara (pay her back) | mason (cost record only)
+    po_id        int REFERENCES purchase_orders(id),
+    job_id       int REFERENCES crew_jobs(id),
+    note         text,
+    settled_at   timestamptz                     -- when Mason paid her back
+  );
+
+  CREATE TABLE IF NOT EXISTS crew_info (
+    id         serial PRIMARY KEY,
+    topic      text NOT NULL DEFAULT 'basics',
+    emoji      text,
+    title      text NOT NULL,
+    body       text,
+    asked      boolean NOT NULL DEFAULT false,   -- Lara's question, waiting on Mason's answer
+    sort       int NOT NULL DEFAULT 100,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  );
   `
 ];
 

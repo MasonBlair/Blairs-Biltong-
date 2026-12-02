@@ -429,6 +429,28 @@ async function loadBoss() {
   if (!r.ok) { toast(r.data.error || 'Couldn’t load the dashboard.', true); return true; }
   state.noDb = false; state.data = r.data; return true;
 }
+// Lara's HQ: what you owe her and what's on her rack (same password works there in Boss mode).
+async function loadCrew() {
+  const r = await api('/api/crew?summary=1');
+  if (r.ok) { state.crew = r.data; if (state.tab === 'today') render(); }
+}
+async function settleLara() {
+  const ids = (state.crew?.owed || []).map(x => x.id); if (!ids.length) return;
+  const r = await api('/api/crew', { method: 'POST', body: JSON.stringify({ action: 'spend-settle', ids }) });
+  toast(r.ok ? r.data.msg : (r.data.error || 'Couldn’t save'), !r.ok); loadCrew();
+}
+function laraCard() {
+  const c = state.crew; if (!c) return '';
+  return `<div class="sec"><h2>Lara</h2><a href="lara.html">Open Lara’s HQ ›</a></div>
+  <div class="card">
+    ${c.owedCents ? `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px"><span class="muted">You owe Lara</span>
+      <b style="font:600 26px/1 Oswald,sans-serif;color:var(--warn)">${money(c.owedCents)}</b></div>
+      <div class="list" style="margin:10px 0">${c.owed.map(x => `<div class="it" style="padding:6px 0"><span class="main"><span class="t">${esc(x.what)}</span><span class="d">${esc(x.supplier || '')}</span></span><span class="end">${money(x.cents)}</span></div>`).join('')}</div>
+      <button class="btn sec2 full" data-do="lara-paid">I’ve paid her ${money(c.owedCents)}</button>`
+    : `<div class="muted">All square with Lara.</div>`}
+    <div class="tiny faint" style="margin-top:10px">${c.openJobs} job${c.openJobs === 1 ? '' : 's'} on her rack · ${c.doneThisWeek} done this week${c.questions ? ` · <b style="color:var(--warn)">${c.questions} question${c.questions > 1 ? 's' : ''} waiting</b>` : ''}</div>
+  </div>`;
+}
 async function loadOrders() {
   const r = await api('/api/orders');
   if (r.status === 401) { logout('Wrong password.'); return; }
@@ -445,7 +467,7 @@ async function loadAll(first) {
   if (okBoss === false) { state.loading = false; $('#refresh').classList.remove('spin'); return; }
   state.direct = null; state.suppliers = null;
   showApp(); render();
-  if (state.data) loadSafety();
+  if (state.data) { loadSafety(); loadCrew(); }
   await loadOrders();
   $('#refresh').classList.remove('spin'); state.loading = false;
   // Catch any paid orders the webhook missed, then refresh if it found some.
@@ -500,6 +522,8 @@ function viewToday() {
     <button class="stat" data-tab-go="stock"><span class="k">Bags on hand</span><span class="v">${bags}</span><span class="s">${d.settings.live ? 'Live on the shop' : 'Not live on shop yet'}</span></button>
     <button class="stat" data-tab-go="numbers"><span class="k">Next batch</span><span class="v ${fc?.overdue ? 'warn-t' : ''}" style="${fc ? 'font-size:21px;padding-top:4px' : ''}">${fc ? (fc.overdue ? 'Start now' : niceDate(fc.startBy)) : '—'}</span><span class="s">${fc ? `Stock lasts ~${fc.daysLeft} days` : 'Needs a few weeks of sales'}</span></button>
   </div>`;
+
+  h += laraCard();
 
   const shown = d.alerts.filter(a => !a.snoozedUntil), noted = d.alerts.filter(a => a.snoozedUntil);
   if (shown.length || noted.length) {
@@ -2805,6 +2829,7 @@ document.addEventListener('click', async e => {
   const id = el.dataset.id ? +el.dataset.id : null;
   switch (el.dataset.do) {
     case 'close': closeSheet(); break;
+    case 'lara-paid': await settleLara(); break;
     case 'adjust': {
       const pre = { sku: el.dataset.sku, dir: el.dataset.dir };
       if ($('#sheet').classList.contains('on')) { closeSheet(); setTimeout(() => sheetAdjust(pre), 270); } else sheetAdjust(pre);

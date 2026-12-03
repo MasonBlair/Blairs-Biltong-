@@ -27,8 +27,8 @@ const STRIPE_API_VERSION = '2025-10-29.clover';
 import { CATALOGUE } from './_lib/catalogue.js';
 export { CATALOGUE };
 
-const FREE_SHIPPING_OVER_CENTS = 5000;   // $50.00
-const FLAT_SHIPPING_CENTS      = 500;    // $5.00
+const FREE_SHIPPING_OVER_CENTS = 6000;   // $60.00
+const FLAT_SHIPPING_CENTS      = 750;    // $7.50
 const MAX_QTY_PER_LINE         = 20;
 const MAX_LINES                = 10;
 

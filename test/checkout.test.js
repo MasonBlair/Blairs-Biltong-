@@ -28,19 +28,19 @@ console.log('\nCheckout payload');
 test('single pack charges flat shipping', () => {
   const p = buildSessionPayload([{ id: 'original-50', qty: 1 }], SITE);
   assert.strictEqual(subtotalOf(p), 750);
-  assert.strictEqual(shippingOf(p), 500);
+  assert.strictEqual(shippingOf(p), 750);
   assert.strictEqual(p.line_items.length, 1);
 });
 
-test('six packs still under the free-shipping threshold', () => {
-  const p = buildSessionPayload([{ id: 'original-50', qty: 6 }], SITE);
-  assert.strictEqual(subtotalOf(p), 4500);
-  assert.strictEqual(shippingOf(p), 500);
-});
-
-test('seven packs unlocks free shipping', () => {
+test('seven packs still under the free-shipping threshold', () => {
   const p = buildSessionPayload([{ id: 'original-50', qty: 7 }], SITE);
   assert.strictEqual(subtotalOf(p), 5250);
+  assert.strictEqual(shippingOf(p), 750);
+});
+
+test('eight packs ($60) unlocks free shipping', () => {
+  const p = buildSessionPayload([{ id: 'original-50', qty: 8 }], SITE);
+  assert.strictEqual(subtotalOf(p), 6000);
   assert.strictEqual(shippingOf(p), 0);
   assert.strictEqual(p.shipping_options[0].shipping_rate_data.display_name, 'Free shipping');
 });
@@ -49,7 +49,7 @@ test('mixed cart totals correctly', () => {
   const p = buildSessionPayload(
     [{ id: 'original-50', qty: 2 }, { id: 'original-100', qty: 1 }], SITE);
   assert.strictEqual(subtotalOf(p), 3000);
-  assert.strictEqual(shippingOf(p), 500);
+  assert.strictEqual(shippingOf(p), 750);
   assert.strictEqual(p.line_items.length, 2);
 });
 
@@ -87,7 +87,7 @@ test('delivery orders are unaffected by the pickup path', () => {
 test('an unrecognised code is treated as a normal delivery', () => {
   const p = buildSessionPayload([{ id: 'original-50', qty: 1 }], SITE, 'NOTACODE');
   assert.deepStrictEqual(p.shipping_address_collection, { allowed_countries: ['NZ'] });
-  assert.strictEqual(shippingOf(p), 500);
+  assert.strictEqual(shippingOf(p), 750);
 });
 
 test('duplicate lines are merged, not doubled up', () => {

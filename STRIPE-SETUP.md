@@ -81,7 +81,7 @@ Any future expiry date, any 3-digit CVC, any postcode.
 **Work through this list — each one has caught someone out:**
 
 - [ ] Buy 1 pack → shipping shows **$7.50**
-- [ ] Buy 5 packs → shipping shows **Free**
+- [ ] Buy 8 × 50 g packs ($60) → shipping shows **Free**
 - [ ] Mixed flavours → all appear as separate lines on the Stripe page
 - [ ] Address form only offers **New Zealand**
 - [ ] After paying, you land on the thank-you page with a reference number

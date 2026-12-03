@@ -7,7 +7,7 @@
  *
  * These are deliberately NOT Stripe coupons. A Stripe coupon discounts the
  * product subtotal, not the shipping line — so it can't actually make freight
- * free, and it would also hand $5 off to anyone already over the free-shipping
+ * free, and it would also hand $7.50 off to anyone already over the free-shipping
  * threshold. This does the right thing instead: it swaps the shipping option
  * for a $0 "Local pickup" one.
  *

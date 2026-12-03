@@ -110,6 +110,17 @@ export async function crewView(role) {
     q(`SELECT id, name, contact, phone, email, website, notes, add_gst FROM suppliers WHERE NOT archived ORDER BY name`),
     q(`SELECT id, supplier_id, supply_id, name, spec, pack_units, pack_price_cents FROM supplier_items WHERE NOT archived ORDER BY name`)
   ]);
+  // How fast each supply gets used (last 8 weeks), and what's already on order.
+  const [{ rows: use }, { rows: open }] = await Promise.all([
+    q(`SELECT supply_id, -SUM(qty)::float AS used FROM supply_moves
+       WHERE qty < 0 AND reason IN ('used','batch','packed') AND at > now() - interval '56 days' GROUP BY supply_id`),
+    q(`SELECT DISTINCT ON (l.supply_id) l.supply_id, p.id AS po_id, p.ordered_at, p.expected_on, p.notes, sp.name AS supplier,
+              l.packs * l.pack_units AS qty
+       FROM po_lines l JOIN purchase_orders p ON p.id = l.po_id JOIN suppliers sp ON sp.id = p.supplier_id
+       WHERE p.status = 'ordered' AND l.supply_id IS NOT NULL ORDER BY l.supply_id, p.ordered_at DESC`)
+  ]);
+  const usedBy = Object.fromEntries(use.map(u => [u.supply_id, u.used]));
+  const openBy = Object.fromEntries(open.map(o => [o.supply_id, o]));
   const onOrder = s.onOrder || {};
   const xp = xpRow.xp;
   const owed = spends.filter(x => x.paid_by === 'lara' && !x.settled_at);
@@ -133,8 +144,17 @@ export async function crewView(role) {
       }),
       flavours: Object.entries(FLAVOURS).map(([k, f]) => ({ key: k, label: f.label, soldOut: f.soldOut })),
       timing: { batchLeadDays: s.batchLeadDays ?? 6, dryTargetHours: s.dryTargetHours ?? 96, shelfLifeMonths: s.shelfLifeMonths ?? 3 },
-      supplies: supplies.map(x => ({ ...x, onOrder: Boolean(onOrder[x.id]),
-        low: x.reorder_at != null && x.on_hand <= x.reorder_at })),
+      supplies: supplies.map(x => {
+        const perWeek = usedBy[x.id] ? usedBy[x.id] / 8 : null;
+        const weeksLeft = perWeek ? x.on_hand / perWeek : null;
+        const low = x.reorder_at != null && x.on_hand <= x.reorder_at;
+        // "Soon": within half the reorder point again, or under ~3 weeks at the current rate
+        // (Temu and Pack Fresh can take 1–3 weeks, so this gives time to order).
+        const soon = !low && ((x.reorder_at != null && x.on_hand <= x.reorder_at * 1.5) || (weeksLeft != null && weeksLeft < 3));
+        const o = openBy[x.id];
+        return { ...x, onOrder: Boolean(onOrder[x.id]), onOrderSince: onOrder[x.id] || null, low, soon, perWeek, weeksLeft,
+          order: o ? { poId: o.po_id, since: o.ordered_at, expected: o.expected_on, supplier: o.supplier, qty: o.qty, byLara: /Lara/.test(o.notes || '') } : null };
+      }),
       suppliers: suppliers.map(sp => ({ ...sp, items: items.filter(i => i.supplier_id === sp.id) }))
     }
   };
@@ -170,39 +190,73 @@ async function tellMason(subject, title, lines) {
   await sendMail({ subject, html, text: lines.map(l => l.replace(/<[^>]+>/g, '')).join('\n') }).catch(() => {});
 }
 
+/**
+ * Lara ordered something. Makes a purchase order (status: ordered) so Dispatch shows it
+ * as on order, logs what was paid (and who owes whom), and closes the job if there was one.
+ * With a supplier item: packs of that item. Without one: a plain quantity from any shop.
+ */
+async function placeOrder(c, b, fail, role) {
+  const itemId = int(b.itemId);
+  const total = num(b.amount); if (!(total > 0 && total < 100000)) fail('Enter what it cost in total');
+  const cents = Math.round(total * 100);
+  const paidBy = b.paidBy === 'mason' ? 'mason' : 'lara';
+  let unit = '', supplierId, supplierName, lineName, packs, packUnits, packPrice, supplyId = int(b.supplyId) || null;
+
+  if (itemId) {
+    const { rows: [it] } = await c.query(`SELECT si.*, s.add_gst, s.name AS supplier FROM supplier_items si
+      JOIN suppliers s ON s.id = si.supplier_id WHERE si.id = $1`, [itemId]);
+    if (!it) fail('Pick what you ordered');
+    packs = num(b.packs); if (!(packs > 0 && packs <= 100)) fail('How many packs did you order?');
+    // Supplier prices are stored ex GST when the supplier adds GST, so back it out.
+    packPrice = Math.round(cents / packs / (it.add_gst ? 1.15 : 1));
+    packUnits = it.pack_units; supplierId = it.supplier_id; supplierName = it.supplier; lineName = it.name;
+    supplyId = it.supply_id || supplyId;
+    await c.query(`UPDATE supplier_items SET pack_price_cents = $2 WHERE id = $1`, [it.id, packPrice]);
+  } else {
+    if (!supplyId) fail('Pick what you ordered');
+    const { rows: [sup] } = await c.query(`SELECT name, unit, supplier FROM supplies WHERE id = $1`, [supplyId]);
+    if (!sup) fail('Item not found');
+    const qty = num(b.qty); if (!(qty > 0 && qty < 1e7)) fail(`How many ${sup.unit} did you order?`);
+    supplierName = clean(b.supplier, 80) || sup.supplier; if (!supplierName) fail('Where did you order it from?');
+    // Find the supplier by name, or add them so the order shows in Dispatch.
+    const { rows: [found] } = await c.query(`SELECT id FROM suppliers WHERE lower(name) = lower($1) AND NOT archived LIMIT 1`, [supplierName]);
+    supplierId = found?.id || (await c.query(`INSERT INTO suppliers (name, notes) VALUES ($1, 'Added from Lara’s HQ') RETURNING id`, [supplierName])).rows[0].id;
+    packs = 1; packUnits = qty; packPrice = cents; lineName = sup.name; unit = sup.unit;
+  }
+
+  const { rows: [po] } = await c.query(`INSERT INTO purchase_orders (supplier_id, status, ordered_at, expected_on, notes)
+    VALUES ($1, 'ordered', now(), $2, $3) RETURNING id`,
+    [supplierId, isDate(b.expectedOn) ? b.expectedOn : null, `Ordered by ${role === 'boss' ? 'Mason' : 'Lara'}${b.note ? ': ' + clean(b.note, 200) : ''}`]);
+  await c.query(`INSERT INTO po_lines (po_id, supplier_item_id, supply_id, name, packs, pack_units, pack_price_cents)
+    VALUES ($1,$2,$3,$4,$5,$6,$7)`, [po.id, itemId || null, supplyId, lineName, packs, packUnits, packPrice]);
+  if (supplyId) {
+    const s = await getSettings(c);
+    await setSettings(c, { onOrder: { ...(s.onOrder || {}), [supplyId]: new Date().toISOString() } });
+  }
+  const what = itemId ? `${fmtQty(packs)} × ${lineName}` : `${lineName} (${fmtQty(packUnits)}${unit === 'each' ? '' : ' ' + unit})`;
+  await c.query(`INSERT INTO crew_spends (what, supplier, amount_cents, paid_by, po_id, job_id, note) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [what, supplierName, cents, paidBy, po.id, int(b.jobId), clean(b.note, 200)]);
+
+  let pts = await closeJob(c, int(b.jobId));
+  let early = false;
+  if (!pts && role === 'lara') {
+    // Ordered before it became a job: that's the whole point, so it earns points too.
+    const { rows: [j] } = await c.query(`INSERT INTO crew_jobs (kind, title, points, status, done_at, data)
+      VALUES ('restock', $1, 15, 'done', now(), $2) RETURNING points`, [`Ordered ${lineName.toLowerCase()} early`, JSON.stringify({ supplyId })]);
+    pts = j.points; early = true;
+  }
+  if (paidBy === 'lara' && role === 'lara') await tellMason(`Pay Lara back ${money(cents)}: ${what}`, `Lara ordered ${esc(what)}`,
+    [`From <b>${esc(supplierName)}</b>. She paid <b>${money(cents)}</b>, so you owe her that.`, 'It shows as on order in Dispatch until it arrives.']);
+  return { msg: early ? 'Ordered early. Ahead of the game!' : 'Ordered! Nice one.', points: pts };
+}
+
 export const CREW_ACTIONS = {
   /* Lara ordered a restock. Makes a purchase order (status: ordered) so the
      dashboard knows it's coming, logs what she paid, and closes the job. */
-  async 'restock-ordered'(c, b, fail, role) {
-    const itemId = int(b.itemId);
-    const { rows: [it] } = itemId ? await c.query(`SELECT si.*, s.add_gst, s.name AS supplier FROM supplier_items si
-      JOIN suppliers s ON s.id = si.supplier_id WHERE si.id = $1`, [itemId]) : { rows: [] };
-    if (!it) fail('Pick what you ordered');
-    const packs = num(b.packs); if (!(packs > 0 && packs <= 100)) fail('How many packs did you order?');
-    const total = num(b.amount); if (!(total > 0 && total < 100000)) fail('Enter what it cost in total');
-    const cents = Math.round(total * 100);
-    const paidBy = b.paidBy === 'mason' ? 'mason' : 'lara';
-    // Supplier prices are stored ex GST when the supplier adds GST, so back it out.
-    const packPrice = Math.round(cents / packs / (it.add_gst ? 1.15 : 1));
-    const supplyId = it.supply_id || int(b.supplyId) || null;
-    const { rows: [po] } = await c.query(`INSERT INTO purchase_orders (supplier_id, status, ordered_at, expected_on, notes)
-      VALUES ($1, 'ordered', now(), $2, $3) RETURNING id`,
-      [it.supplier_id, isDate(b.expectedOn) ? b.expectedOn : null, `Ordered by Lara${b.note ? ': ' + clean(b.note, 200) : ''}`]);
-    await c.query(`INSERT INTO po_lines (po_id, supplier_item_id, supply_id, name, packs, pack_units, pack_price_cents)
-      VALUES ($1,$2,$3,$4,$5,$6,$7)`, [po.id, it.id, supplyId, it.name, packs, it.pack_units, packPrice]);
-    await c.query(`UPDATE supplier_items SET pack_price_cents = $2 WHERE id = $1`, [it.id, packPrice]);
-    if (supplyId) {
-      const s = await getSettings(c);
-      await setSettings(c, { onOrder: { ...(s.onOrder || {}), [supplyId]: new Date().toISOString() } });
-    }
-    const what = `${fmtQty(packs)} × ${it.name}`;
-    await c.query(`INSERT INTO crew_spends (what, supplier, amount_cents, paid_by, po_id, job_id, note) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [what, it.supplier, cents, paidBy, po.id, int(b.jobId), clean(b.note, 200)]);
-    const pts = await closeJob(c, int(b.jobId));
-    if (paidBy === 'lara' && role === 'lara') await tellMason(`Pay Lara back ${money(cents)}: ${what}`, `Lara ordered ${esc(what)}`,
-      [`From <b>${esc(it.supplier)}</b>. She paid <b>${money(cents)}</b>, so you owe her that.`]);
-    return { msg: 'Ordered! Nice one.', points: pts };
-  },
+  async 'restock-ordered'(c, b, fail, role) { return placeOrder(c, b, fail, role); },
+
+  /* "I've ordered this" from the Stock tab: same as a restock, but she got in early. */
+  async 'order-placed'(c, b, fail, role) { return placeOrder(c, b, fail, role); },
 
   /* The box turned up: receive the purchase order (stock + cost per unit update). */
   async arrived(c, b, fail) {

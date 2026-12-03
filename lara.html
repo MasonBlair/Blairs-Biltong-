@@ -166,6 +166,25 @@ main{max-width:560px;margin:0 auto;padding:calc(14px + var(--sat)) 16px calc(110
 .supplier p{margin:4px 0 10px;font-size:14px;color:var(--ink-soft)}
 .supplier .links{display:flex;flex-wrap:wrap;gap:8px}
 
+
+/* ---------- stock shelf ---------- */
+.stockhead{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0 4px}
+.sh{border:var(--line);border-radius:18px;padding:12px 10px;text-align:center;box-shadow:var(--pop-sm)}
+.sh .v{font:800 28px/1 var(--display)} .sh .k{display:block;margin-top:5px;font:700 12.5px/1.2 var(--body)}
+.sh.now{background:#ffd9d2} .sh.soon{background:#ffefc2} .sh.ok{background:#e3f0cf}
+.item{position:relative;display:flex;align-items:center;gap:12px;width:100%;margin-bottom:12px;padding:14px;border:var(--line);border-radius:20px;background:var(--paper);box-shadow:var(--pop-sm);text-align:left}
+.item:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--ink)}
+.item .em{font-size:30px;line-height:1;flex:none;width:40px;text-align:center}
+.item .mid{flex:1;min-width:0}
+.item .nm{display:block;font:800 17px/1.2 var(--display)}
+.item .sub{display:block;margin-top:3px;font-size:13px;color:var(--ink-soft)}
+.jar{flex:none;width:34px;height:54px;border:2.5px solid var(--ink);border-radius:6px 6px 10px 10px;background:#f6ecd5;position:relative;overflow:hidden}
+.jar::before{content:'';position:absolute;top:-2px;left:-2px;right:-2px;height:9px;background:var(--ink);border-radius:4px 4px 0 0}
+.jar i{position:absolute;left:0;right:0;bottom:0;background:var(--coriander);transition:height .9s cubic-bezier(.2,.8,.2,1)}
+.item.st-now .jar i{background:var(--raw)} .item.st-soon .jar i{background:var(--saffron)} .item.st-order .jar i{background:var(--sky)}
+.pill{display:inline-block;margin-top:6px;padding:2px 9px;border:2px solid var(--ink);border-radius:99px;font:800 12px/1.45 var(--body)}
+.pill.now{background:var(--raw);color:#fff} .pill.soon{background:var(--saffron)} .pill.ok{background:var(--coriander)} .pill.order{background:var(--sky)} .pill.unk{background:#eee3cc}
+
 /* ---------- money ---------- */
 .ticket{position:relative;margin-top:16px;padding:22px 20px 26px;border:var(--line);border-bottom:0;border-radius:22px 22px 0 0;background:var(--paper);text-align:center;
 }
@@ -260,7 +279,7 @@ textarea.in{padding:12px 14px;min-height:96px;resize:vertical}
 .lvlup h2{font-size:34px;margin:6px 0}
 @keyframes popin{from{transform:scale(.6) rotate(-6deg);opacity:0}}
 
-.toast{position:fixed;left:50%;bottom:calc(98px + var(--sab));z-index:80;transform:translate(-50%,20px);opacity:0;padding:12px 18px;border:var(--line);border-radius:16px;
+.toast{pointer-events:none;position:fixed;left:50%;bottom:calc(98px + var(--sab));z-index:80;transform:translate(-50%,20px);opacity:0;padding:12px 18px;border:var(--line);border-radius:16px;
   background:var(--ink);color:var(--butter);font-weight:800;box-shadow:3px 3px 0 var(--saffron);transition:.25s;max-width:calc(100% - 32px);text-align:center}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 .skel{height:150px;border-radius:22px;background:rgba(255,250,240,.6);border:2.5px dashed rgba(42,31,26,.25);margin-top:16px;animation:pulse 1.2s infinite alternate}
@@ -334,7 +353,8 @@ function renderTabs() {
   const d = state.data, boss = d.role === 'boss';
   const owedN = d.money.spends.filter(s => s.paidBy === 'lara' && !s.settledAt).length;
   const qN = d.info.filter(i => i.asked).length;
-  const tabs = [['jobs', '🪝', 'Jobs', d.jobs.length], ['know', '📖', 'Know-how', 0], ['money', '💸', 'Money', boss ? 0 : 0]];
+  const lowN = d.facts.supplies.filter(x => x.low && !x.onOrder).length;
+  const tabs = [['jobs', '🪝', 'Jobs', d.jobs.length], ['stock', '📦', 'Stock', lowN], ['know', '📖', 'Know-how', 0], ['money', '💸', 'Money', 0]];
   if (boss) tabs.push(['boss', '👑', 'Boss', qN + owedN]);
   const n = $('#tabs'); n.classList.remove('hide');
   n.innerHTML = tabs.map(([k, em, l, c]) => `<button data-tab="${k}" ${state.tab === k ? 'aria-current="page"' : ''}><span class="em">${em}</span>${l}${c ? `<span class="dot">${c}</span>` : ''}</button>`).join('');
@@ -342,7 +362,7 @@ function renderTabs() {
 function setTab(t) { state.tab = t; renderTabs(); render(); scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); }
 
 function render() {
-  const v = { jobs: viewJobs, know: viewKnow, money: viewMoney, boss: viewBoss }[state.tab] || viewJobs;
+  const v = { jobs: viewJobs, stock: viewStock, know: viewKnow, money: viewMoney, boss: viewBoss }[state.tab] || viewJobs;
   $('#app').innerHTML = v();
   state.firstPaint = false;
   requestAnimationFrame(() => { const b = $('#xpbar'); if (b) b.style.width = Math.round(state.data.level.progress * 100) + '%'; });
@@ -410,6 +430,10 @@ function viewJobs() {
     <button class="act press" style="background:var(--saffron)" data-do="spend"><span class="em">🛍️</span><b>I bought something</b><span>Log it so Mason pays you back</span></button>
     <button class="act press" style="background:var(--sky)" data-do="ask"><span class="em">💬</span><b>Ask Mason</b><span>The answer lands in Know-how</span></button>
   </div>`;
+
+  const getting = d.facts.supplies.filter(x => !x.onOrder && (x.low || x.soon)).length;
+  if (getting) h += `<button class="item st-soon" data-tab-go="stock" style="margin-top:18px"><span class="em">🫙</span>
+      <span class="mid"><span class="nm">${getting} thing${getting > 1 ? 's are' : ' is'} getting low</span><span class="sub">Have a look at Stock and order early if you like.</span></span><span class="chev" style="font-weight:800">›</span></button>`;
 
   h += `<div class="sec"><h2>Unlocks later</h2></div>
   ${rackRows([`
@@ -753,6 +777,119 @@ function sheetEditCard(id) {
   });
 }
 
+
+/* ------------------------------------------------------------ STOCK */
+// Everything on the shelf, so Lara can order before it becomes urgent.
+function stockStatus(x) {
+  if (x.onOrder) return ['order', 'On order 🚚'];
+  // Zero with no reorder level and no usage usually means it's never been counted, not that it's run out.
+  if (x.on_hand <= 0 && x.reorder_at == null && x.perWeek == null) return ['unk', 'Not counted yet'];
+  if (x.on_hand <= 0) return ['now', 'Out! Order now'];
+  if (x.low) return ['now', 'Order now'];
+  if (x.soon) return ['soon', 'Order soon'];
+  if (x.reorder_at == null && x.weeksLeft == null) return ['unk', 'No reorder level set'];
+  return ['ok', 'Plenty'];
+}
+const CAT_EM = { packaging: '📦', ingredient: '🧂', other: '🧰' };
+const qtyTxt = (n, unit) => `${fmtN(n)}${unit === 'each' ? '' : ' ' + unit}`;
+function fillPct(x) {
+  const full = Math.max((x.reorder_at || 0) * 2.5, (x.reorder_at || 0) + (x.reorder_qty || 0), x.on_hand, 1);
+  return Math.max(x.on_hand > 0 ? 6 : 0, Math.min(100, x.on_hand / full * 100));
+}
+function weeksTxt(x) {
+  if (x.weeksLeft == null) return '';
+  if (x.weeksLeft < 1) return 'Less than a week left at the current rate';
+  return `About ${Math.round(x.weeksLeft)} week${Math.round(x.weeksLeft) === 1 ? '' : 's'} left at the current rate`;
+}
+function viewStock() {
+  const d = state.data, all = d.facts.supplies;
+  const rank = x => ({ now: 0, soon: 1, order: 2, ok: 3, unk: 4 }[stockStatus(x)[0]]);
+  const cat = state.stockCat || 'all';
+  const list = all.filter(x => cat === 'all' || x.category === cat).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  const n = k => all.filter(x => stockStatus(x)[0] === k).length;
+  let h = `<div class="top"><div class="hi"><h1>Stock</h1><div class="day">Everything on the shelf. Order early if you see something getting low.</div></div></div>
+    <div class="stockhead">
+      <div class="sh now"><div class="v">${n('now')}</div><span class="k">order now</span></div>
+      <div class="sh soon"><div class="v">${n('soon')}</div><span class="k">order soon</span></div>
+      <div class="sh ok"><div class="v">${n('order')}</div><span class="k">on the way</span></div>
+    </div>
+    <div class="chips" style="margin:16px 0 14px">${[['all', 'All'], ['packaging', 'Packaging'], ['ingredient', 'Ingredients'], ['other', 'Other']]
+      .filter(([k]) => k === 'all' || all.some(x => x.category === k))
+      .map(([k, l]) => `<button class="chip" data-scat="${k}" aria-pressed="${cat === k}">${l}</button>`).join('')}</div>`;
+  if (!list.length) return h + `<div class="empty-rack"><div class="em">🫙</div><h3>Nothing here yet</h3><p>Mason adds supplies in Dispatch, and they show up here.</p></div>`;
+  h += list.map(x => {
+    const [k, label] = stockStatus(x);
+    const sub = x.onOrder && x.order ? `${qtyTxt(x.order.qty, x.unit)} coming from ${esc(x.order.supplier)}${x.order.expected ? ', due ' + new Date(x.order.expected + 'T12:00:00').toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short' }) : ''}`
+      : weeksTxt(x) || (x.reorder_at != null ? `Reorder at ${qtyTxt(x.reorder_at, x.unit)}` : '');
+    return `<button class="item st-${k}" data-supply="${x.id}">
+      <span class="em">${CAT_EM[x.category] || '📦'}</span>
+      <span class="mid"><span class="nm">${esc(x.name)}</span>
+        <span class="sub"><b>${qtyTxt(x.on_hand, x.unit)}</b> left${sub ? '. ' + sub : ''}</span>
+        <span class="pill ${k}">${label}</span></span>
+      <span class="jar" aria-hidden="true"><i style="height:${fillPct(x)}%"></i></span></button>`;
+  }).join('');
+  h += `<p class="small muted" style="margin:6px 6px 0">The jar shows how full the shelf is. Tap anything to order it or see where it comes from.</p>`;
+  return h;
+}
+
+function sheetSupply(id) {
+  const d = state.data, x = d.facts.supplies.find(s => s.id === id); if (!x) return;
+  const [k, label] = stockStatus(x);
+  const items = d.facts.suppliers.flatMap(sp => sp.items.filter(i => i.supply_id === id).map(i => ({ ...i, sp })));
+  const site = sp => sp.website ? (sp.website.startsWith('http') ? sp.website : 'https://' + sp.website) : null;
+  const it = items[0];
+  const suggest = it && x.reorder_qty ? Math.max(1, Math.ceil(x.reorder_qty / it.pack_units)) : 1;
+  const ordered = x.onOrder;
+  openSheet(`${head(CAT_EM[x.category] || '📦', x.name, `${qtyTxt(x.on_hand, x.unit)} left`)}
+    <div class="box"><span class="pill ${k}" style="margin:0 0 8px">${label}</span>
+      ${x.reorder_at != null ? `<div class="small">Reorder point: <b>${qtyTxt(x.reorder_at, x.unit)}</b>${x.reorder_qty ? `. Usual order: <b>${qtyTxt(x.reorder_qty, x.unit)}</b>` : ''}.</div>` : '<div class="small muted">Mason hasn’t set a reorder level for this yet.</div>'}
+      ${x.perWeek ? `<div class="small" style="margin-top:4px">Uses about <b>${qtyTxt(Math.round(x.perWeek * 10) / 10, x.unit)}</b> a week. ${weeksTxt(x)}.</div>` : ''}
+      ${x.cost_cents != null ? `<div class="small muted" style="margin-top:4px">Costs about ${x.cost_cents >= 100 ? money(x.cost_cents) : (Math.round(x.cost_cents * 100) / 100) + '¢'} per ${x.unit === 'each' ? 'one' : ['g', 'mL', 'kg', 'L'].includes(x.unit) ? x.unit : x.unit.replace(/s$/, '')}.</div>` : ''}
+    </div>
+    ${ordered ? `<div class="box" style="background:#dcefff"><b>Already on order${x.order ? ' from ' + esc(x.order.supplier) : ''}.</b>
+        ${x.order ? `<div class="small">${qtyTxt(x.order.qty, x.unit)}, ordered ${ago(x.order.since)}${x.order.expected ? ', due ' + new Date(x.order.expected + 'T12:00:00').toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'short' }) : ''}.</div>` : `<div class="small">Mason marked it as ordered ${ago(x.onOrderSince)}.</div>`}</div>
+      ${x.order ? `<button class="btn green big full" data-arrive="${x.order.poId}" style="margin-top:14px">It’s here, add to stock</button>` : ''}
+      <button class="btn ghost full" data-reorder style="margin-top:6px">Order more anyway</button>` : ''}
+    <div id="orderform" class="${ordered ? 'hide' : ''}">
+      <div class="sec" style="margin:18px 0 6px"><h2 style="font-size:20px">I’ve ordered this</h2></div>
+      ${items.length ? `<label class="f">What did you order?</label>
+        <select class="in" data-k="itemId">${items.map(i => `<option value="${i.id}" data-units="${i.pack_units}">${esc(i.name)} (${esc(i.sp.name)}, packs of ${fmtN(i.pack_units)})</option>`).join('')}<option value="">Something else / another shop</option></select>
+        <div class="chips" style="margin-top:10px">${items.map(i => [site(i.sp) ? `<a class="btn sm sky" href="${esc(site(i.sp))}" target="_blank" rel="noopener">${esc(i.sp.name.replace(/\s*\(.*\)/, ''))} website</a>` : '', i.sp.phone ? `<a class="btn sm" href="tel:${esc(i.sp.phone.replace(/\s/g, ''))}">Call</a>` : ''].join('')).join('')}</div>` : ''}
+      <div data-packs class="${items.length ? '' : 'hide'}"><label class="f">How many packs?</label>${stepper('packs', suggest)}</div>
+      <div data-loose class="${items.length ? 'hide' : ''}">
+        <label class="f">Where from?</label><input class="in" data-k="supplier" value="${esc(x.supplier || '')}" placeholder="e.g. Woolworths, Temu">
+        <label class="f">How much did you order? <span class="muted">(${esc(x.unit)})</span></label><input class="in" data-k="qty" inputmode="decimal" placeholder="${x.reorder_qty ? fmtN(x.reorder_qty) : ''}">
+      </div>
+      <label class="f">Total paid, with GST and shipping</label><div class="money-in"><span>$</span><input class="in" data-k="amount" inputmode="decimal" placeholder="0.00"></div>
+      ${whoPaid()}
+      <label class="f">When should it arrive? <span class="muted">(optional)</span></label><input class="in" type="date" data-k="expectedOn">
+      <label class="f">Note for Mason <span class="muted">(optional)</span></label><input class="in" data-k="note" placeholder="e.g. order #1234">
+      <button class="btn saffron big full" data-submit style="margin-top:16px">Log my order</button>
+    </div>`, root => {
+    const sel = $('[data-k="itemId"]', root);
+    const sync = () => { const loose = !sel || !sel.value; $('[data-packs]', root).classList.toggle('hide', loose); $('[data-loose]', root).classList.toggle('hide', !loose); };
+    sel?.addEventListener('change', sync);
+    $('[data-reorder]', root)?.addEventListener('click', e => { $('#orderform', root).classList.remove('hide'); e.currentTarget.remove(); });
+    $('[data-arrive]', root)?.addEventListener('click', async e => {
+      const btn = e.currentTarget; btn.disabled = true;
+      const r = await api('/api/crew', { action: 'arrived', poId: +btn.dataset.arrive });
+      btn.disabled = false;
+      if (!r.ok) return showErr(root, r.data.error);
+      finish(r.data);
+    });
+    $('[data-submit]', root).addEventListener('click', async e => {
+      const btn = e.currentTarget; btn.disabled = true;
+      const v = k => $(`[data-k="${k}"]`, root)?.value || '';
+      const r = await api('/api/crew', { action: 'order-placed', supplyId: id, itemId: sel?.value ? +sel.value : null,
+        packs: +($('[data-v="packs"]', root)?.textContent || 1), qty: v('qty').replace(/,/g, ''), supplier: v('supplier'),
+        amount: v('amount').replace(/[$,\s]/g, ''), paidBy: segVal(root, 'paidBy'), expectedOn: v('expectedOn'), note: v('note') });
+      btn.disabled = false;
+      if (!r.ok) return showErr(root, r.data.error);
+      finish(r.data);
+    });
+  });
+}
+
 /* ------------------------------------------------------------ MONEY */
 function viewMoney() {
   const d = state.data, m = d.money, boss = d.role === 'boss';
@@ -818,6 +955,9 @@ document.addEventListener('click', async e => {
   const tab = t.closest('nav.tabs button'); if (tab) return setTab(tab.dataset.tab);
   const job = t.closest('[data-job]'); if (job) { const h = job.closest('.hang'); if (!reduce && h) { h.classList.remove('swing', 'jiggle'); void h.offsetWidth; h.classList.add('jiggle'); } return setTimeout(() => openJob(+job.dataset.job), reduce ? 0 : 160); }
   const tg = t.closest('[data-toggle]'); if (tg) { const id = +tg.dataset.toggle; state.open.has(id) ? state.open.delete(id) : state.open.add(id); const c = tg.closest('.kcard'); c.classList.toggle('open'); tg.setAttribute('aria-expanded', c.classList.contains('open')); return; }
+  const tg2 = t.closest('[data-tab-go]'); if (tg2) return setTab(tg2.dataset.tabGo);
+  const sc = t.closest('[data-scat]'); if (sc) { state.stockCat = sc.dataset.scat; return render(); }
+  const su = t.closest('[data-supply]'); if (su) return sheetSupply(+su.dataset.supply);
   const tp = t.closest('[data-topic]'); if (tp) { state.topic = tp.dataset.topic; return render(); }
   const ed = t.closest('[data-edit]'); if (ed && state.data.role === 'boss') return sheetEditCard(ed.dataset.edit);
   const st = t.closest('[data-st]'); if (st) { const o = $('output', st.parentElement); o.textContent = Math.max(1, Math.min(99, +o.textContent + +st.dataset.st)); return; }

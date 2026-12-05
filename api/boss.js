@@ -396,9 +396,10 @@ const ACTIONS = {
     const meat = b.meatCost === '' || b.meatCost == null ? null : Math.round(num(b.meatCost) * 100);
     const code = await nextBatchCode(c);
     const { rows: [row] } = await c.query(
-      `INSERT INTO batches (code, flavour, cut, raw_kg, meat_cost_cents, started_on, notes, marinate_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7, CASE WHEN $6::date = $8::date THEN now() END) RETURNING id`,
-      [code, flavour, clean(b.cut, 60), rawKg, meat, started, clean(b.notes, 1000), todayNZ()]);
+      `INSERT INTO batches (code, flavour, cut, raw_kg, meat_cost_cents, started_on, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [code, flavour, clean(b.cut, 60), rawKg, meat, started, clean(b.notes, 1000)]);
+    // The marinade time comes from "3. Marinating: start" in the batch record, not from starting the batch.
     if (b.useSupplies !== false) await useSuppliesFor(c, { batchId: row.id, rawKg });
     return { msg: `${code} started`, id: row.id };
   },

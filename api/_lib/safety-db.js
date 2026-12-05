@@ -99,6 +99,11 @@ export async function saveRecord(c, b, fail) {
       JSON.stringify({ fails: result.fails, notes: result.notes, missing: result.missing, derived: result.derived }),
       initials, prev?.id || null, prev ? String(b.reason || 'Updated').slice(0, 300) : null]);
 
+  // Trimmed weight becomes the batch weight (batches start with the weight received).
+  if (kind === 'batch' && section === 'slicing') {
+    const kg = Number(data.trimmedKg);
+    if (kg > 0 && kg < 200) await c.query('UPDATE batches SET raw_kg = $2 WHERE id = $1', [batchId, kg]);
+  }
   // A chiller reading over the limit while a batch is marinating affects that batch.
   return { id: row.id, pass: result.pass, fails: result.fails, notes: result.notes, missing: result.missing, derived: result.derived };
 }

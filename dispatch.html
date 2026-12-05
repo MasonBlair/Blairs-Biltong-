@@ -1227,8 +1227,8 @@ function sheetStartBatch() {
   ensureSafety();
   openSheet('Start a batch', `
     <label class="f">Flavour</label>${choiceHtml('flavour', d.flavours.map(f => [f.id, f.label]), d.flavours[0].id)}
-    <label class="f">Trimmed raw meat (kg)</label><input class="in" name="rawKg" inputmode="decimal" placeholder="12.5">
-    <div class="info-row hide" id="startRecipe"><span class="muted">You’ll need</span><b></b></div>
+    <label class="f">Meat received (kg)</label><input class="in" name="rawKg" inputmode="decimal" placeholder="6.2">
+    <p class="hint">Weight as it arrived, before trimming. Enter the trimmed weight in the batch record (2. Trimming and slicing): the marinade amounts are worked out from that, and the batch updates to it.</p>
     <label class="f">Cut</label>${choiceHtml('cut', [['Topside', 'Topside'], ['Silverside', 'Silverside'], ['Mixed', 'Mixed']], 'Topside')}
     <label class="f">Started</label><input class="in" type="date" name="startedOn" value="${d.today}">
     <label class="f">Paid for the meat ($, optional)</label><input class="in" name="meatCost" inputmode="decimal" placeholder="285.00">
@@ -1237,9 +1237,6 @@ function sheetStartBatch() {
     <label class="check"><input type="checkbox" name="useSupplies" checked><span>Take salt, vinegar, Lea &amp; Perrins and spices off supplies (recipe amounts per kg)</span></label>
     <div class="err"></div>
     <button class="btn full mt" id="save">Start batch</button>`, root => {
-    const prev = () => { const inp = $('[name=rawKg]', root); if (!inp) return; const kg = parseFloat(inp.value.replace(',', '.')); const box = $('#startRecipe', root);
-      box.classList.toggle('hide', !(kg > 0)); if (kg > 0) $('b', box).innerHTML = recipeShort(kg, pick(root, 'flavour')); };
-    root.addEventListener('input', prev); root.addEventListener('click', () => setTimeout(prev));
     $('#save', root).onclick = e => act({ action: 'batch-start', flavour: pick(root, 'flavour'), rawKg: $('[name=rawKg]', root).value, cut: pick(root, 'cut'),
       startedOn: $('[name=startedOn]', root).value, meatCost: $('[name=meatCost]', root).value, notes: $('[name=notes]', root).value,
       useSupplies: $('[name=useSupplies]', root).checked }, { btn: e.target, errEl: $('.err', root) });
@@ -1782,6 +1779,7 @@ async function sheetFsForm(opts) {
   const remember = sv.remember[section || kind] || {};
   const base = existing ? existing.data : { ...Object.fromEntries(fields.filter(f => f.remember && remember[f.k]).map(f => [f.k, remember[f.k]])), ...(opts.prefill || {}) };
   if (kind === 'chiller' && !base.unit) base.unit = FS().units[0];
+  if (kind === 'batch' && section === 'receiving' && !existing && base.weightKg == null && ctx.rawKg && !ctx.sections.slicing) base.weightKg = Number(ctx.rawKg);
   const needInitials = !FS().initials;
   const bcode = batchId ? state.data.batches.find(b => b.id === batchId)?.code : null;
 

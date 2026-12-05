@@ -256,7 +256,12 @@ span.mini{width:24px;height:24px;border-radius:7px;margin:0;flex-shrink:0}span.m
 .sl-r{padding:4px 0;border-top:1px solid var(--line)}.sl-r .n{font-size:12px;color:var(--faint);text-align:center}
 .sl-r input{width:100%;height:38px;border:1px solid var(--line-2);border-radius:8px;text-align:center;font-size:16px;min-width:0;padding:0}
 .sl-r input:focus{outline:2px solid var(--gold);border-color:transparent}
-.loss{font:600 14px/1 'Oswald',sans-serif;text-align:center}.loss.ok{color:var(--ok)}.loss.bad{color:var(--bad)}
+.loss{font:600 14px/1 'Oswald',sans-serif;text-align:center}
+.vsl{overflow-x:auto;-webkit-overflow-scrolling:touch}.vsl .sl-h,.vsl .sl-r{grid-template-columns:22px 88px 52px 60px 60px 58px 34px 58px;min-width:470px}
+.vsl .sl-r input.pos{text-align:left;padding:0 6px;font-size:14px}.vsl .rk{font-size:12px;text-align:center;color:var(--faint)}
+.vsl .sl-r.lab{background:var(--gold-soft,#f6ecd9);border-radius:8px}.vsl .sl-r.lab .rk{color:var(--ink,#1a1410);font-weight:700}
+.vsl .sl-r input.aw:disabled{background:#f3f1ec;border-color:transparent}
+.valbox{margin-top:10px;padding:10px 12px;border-radius:12px;background:#fff;border:1px solid var(--line-2)}.valbox b.big{font:600 20px/1.1 'Oswald',sans-serif}.loss.ok{color:var(--ok)}.loss.bad{color:var(--bad)}
 .sdot{width:28px;height:28px;border-radius:50%;border:1.5px solid var(--line-2);display:grid;place-items:center;flex-shrink:0;font:600 12px/1 'Oswald',sans-serif;color:var(--faint);background:#fff}
 .sdot svg{width:16px;height:16px}.sdot.ok{background:var(--ok);border-color:var(--ok);color:#fff}.sdot.bad{background:var(--bad);border-color:var(--bad);color:#fff;font-size:15px}.sdot.part{background:var(--warn-soft);border-color:#e7c48b;color:var(--warn)}
 .rel{display:flex;gap:10px;align-items:center;padding:6px 0;font-size:14px;color:var(--muted)}.rel.ok{color:var(--ink)}
@@ -1458,7 +1463,7 @@ async function sheetWaitlist() {
    while typing are just a preview. */
 const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>';
-const KIND_LABEL = { chiller: 'Fridge temperature', cleaning: 'Cleaning', calibration: 'Calibration', corrective: 'Corrective action', skip: 'Not done', batch: 'Batch record' };
+const KIND_LABEL = { chiller: 'Fridge temperature', cleaning: 'Cleaning', calibration: 'Calibration', corrective: 'Corrective action', validation: 'Water activity validation', skip: 'Not done', batch: 'Batch record' };
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 async function loadSafety() {
@@ -1504,7 +1509,11 @@ function viewSafety() {
     <button class="qlog" data-do="fs-log" data-kind="cleaning"><span class="ql-i">${ICON.clean}</span><span class="ql-t">Cleaning</span><span class="ql-s">${lcl ? ago(lcl.at) : 'Not logged yet'}</span></button>
     <button class="qlog" data-do="fs-log" data-kind="calibration"><span class="ql-i">${ICON.gauge}</span><span class="ql-t">Calibration</span><span class="ql-s">${lca ? ago(lca.at) : 'Not logged yet'}</span></button>
     <button class="qlog ${openCA ? 'warnb' : ''}" data-do="fs-log" data-kind="corrective"><span class="ql-i">${ICON.alert}</span><span class="ql-t">Corrective action</span><span class="ql-s">${openCA ? plural(openCA, 'open record') : 'When something goes wrong'}</span></button>
-  </div>`;
+  </div>
+  ${(() => { const lv = lastOf('validation'); const thr = s.limits.releaseLossPct;
+    return `<div class="card flush list mt"><button class="it" data-do="${lv ? 'fs-record' : 'fs-log'}" ${lv ? `data-id="${lv.id}"` : 'data-kind="validation"'}><span class="main"><span class="t">Water activity validation</span>
+      <span class="d">${lv ? `${esc(lv.data.batchCode || 'Setup run')} · ${when(lv.at)}` : 'Setup run: 15 slices, 5 to the lab'} · ${thr != null ? 'threshold ' + thr + '%' : 'no threshold yet'}</span></span>${lv ? resultChip(lv) : ''}${CHEV}</button>
+      ${lv ? `<button class="it" data-do="fs-log" data-kind="validation"><span class="main"><span class="t">Start a new validation run</span><span class="d">Annual, or after any change to recipe, thickness, dryer or load</span></span>${CHEV}</button>` : ''}</div>`; })()}`;
 
   if (sv.chillerTrend.length > 1) h += `<div class="sec"><h2>Fridge temperatures</h2><span class="small muted">last ${sv.chillerTrend.length}</span></div><div class="card">${spark(sv.chillerTrend, s.limits.chillerMax)}</div>`;
 
@@ -1524,7 +1533,7 @@ function viewSafety() {
   const f = state.fsFilter || 'all';
   const list = sv.records.filter(r => f === 'all' || r.kind === f).slice(0, 40);
   h += `<div class="sec"><h2>Log book</h2></div>
-    <div class="choices" style="margin-bottom:10px">${[['all', 'All'], ['chiller', 'Fridge'], ['cleaning', 'Cleaning'], ['calibration', 'Calibration'], ['corrective', 'Corrective'], ['skip', 'Not done']].map(([k, l]) =>
+    <div class="choices" style="margin-bottom:10px">${[['all', 'All'], ['chiller', 'Fridge'], ['cleaning', 'Cleaning'], ['calibration', 'Calibration'], ['corrective', 'Corrective'], ['validation', 'Validation'], ['skip', 'Not done']].map(([k, l]) =>
       `<button data-fsfilter="${k}" aria-pressed="${f === k}">${l}</button>`).join('')}</div>`;
   h += list.length ? `<div class="card flush list">${list.map(logRow).join('')}</div>` : '<div class="card empty">Nothing logged yet.</div>';
 
@@ -1545,6 +1554,7 @@ function logRow(r) {
   if (r.kind === 'calibration') { const e = state.safety.schema.calibration.find(c => c.id === r.data.equipment); t = e ? e.label : 'Calibration'; d = e ? `${esc(e.check)} · ${r.data.reading} vs ${r.data.reference} ${e.unit}` : ''; }
   if (r.kind === 'corrective') { t = esc(String(r.data.what || '').slice(0, 70)); d = r.code ? 'Batch ' + esc(r.code) : ''; }
   if (r.kind === 'skip') { t = esc(r.data.title); d = 'Reason: ' + esc(r.data.reason); }
+  if (r.kind === 'validation') { const v = r.result?.derived?.validation; t = 'Validation · ' + esc(r.data.batchCode || 'setup run'); d = v?.threshold != null ? `Threshold ${v.threshold}%` : `${v?.done ?? 0} of 15 slices done`; }
   return `<button class="it" data-do="fs-record" data-id="${r.id}"><span class="main"><span class="t">${t}</span><span class="d">${d ? d + ' · ' : ''}${when(r.at)} · ${esc(r.initials || '')}${r.replaces ? ' · corrected' : ''}</span></span>
     <span class="end">${resultChip(r)}</span></button>`;
 }
@@ -1615,10 +1625,35 @@ function fieldHtml(f, v) {
         ${rows.map((r, i) => sliceRow(r, i)).join('')}</div>
         <button type="button" class="btn quiet sm" data-addslice>Add a slice (validation batch)</button>`;
     }
+    case 'vslices': {
+      const rows = (v && v.length ? v : []).concat(Array.from({ length: Math.max(0, 15 - (v?.length || 0)) }, () => ({})));
+      return `<label class="f">${esc(f.label)} <span class="lim">raw weight at slicing, before marinating</span></label>
+        <div class="slices vsl" data-k="${f.k}" data-vslices><div class="sl-h"><span>#</span><span>Position</span><span>mm</span><span>Raw g</span><span>Dry g</span><span>Loss</span><span>Rk</span><span>Lab aw</span></div>
+        ${rows.map((r, i) => vsliceRow(r, i)).join('')}</div>
+        <button type="button" class="btn quiet sm" data-addvslice>Add a slice</button>
+        <p class="hint">Loss % and rank fill in as you type. The 5 lowest-loss slices are highlighted: they go to the lab, and their aw results go in the last column.</p>
+        <div class="valbox" id="valInfo"></div>`;
+    }
   }
   return '';
 }
 const sliceRow = (r, i) => `<div class="sl-r"><span class="n">${i + 1}</span><input inputmode="decimal" data-s="thick" value="${esc(r.thick ?? '')}"><input inputmode="decimal" data-s="raw" value="${esc(r.raw ?? '')}"><input inputmode="decimal" data-s="dry" value="${esc(r.dry ?? '')}"><span class="loss">—</span></div>`;
+
+const vsliceRow = (r, i) => `<div class="sl-r"><span class="n">${i + 1}</span><input class="pos" data-s="pos" value="${esc(r.pos ?? '')}" placeholder="top L"><input inputmode="decimal" data-s="thick" value="${esc(r.thick ?? '')}"><input inputmode="decimal" data-s="raw" value="${esc(r.raw ?? '')}"><input inputmode="decimal" data-s="dry" value="${esc(r.dry ?? '')}"><span class="loss">—</span><span class="rk"></span><input class="aw" inputmode="decimal" data-s="aw" value="${esc(r.aw ?? '')}"></div>`;
+
+/** Same maths as validationResults() on the server, for live feedback. */
+function valCalc(rows, awMax) {
+  const n = v => (v === '' || v == null || Number.isNaN(Number(v)) ? null : Number(v)), r1 = x => Math.round(x * 10) / 10;
+  const all = rows.map((r, i) => { const raw = n(r.raw), dry = n(r.dry); return { no: i + 1, thick: n(r.thick), loss: raw > 0 && dry != null ? r1((raw - dry) / raw * 100) : null, aw: n(r.aw) }; });
+  const done = all.filter(r => r.loss != null).sort((a, b) => a.loss - b.loss || (b.thick ?? 0) - (a.thick ?? 0));
+  done.forEach((r, i) => { r.rank = i + 1; });
+  const sel = done.length >= 5 ? done.slice(0, 5) : [];
+  const labDone = sel.length === 5 && sel.every(r => r.aw != null);
+  const failed = sel.filter(r => r.aw != null && r.aw >= awMax);
+  const thr = labDone && !failed.length ? Math.min(...sel.map(r => r.loss)) : null;
+  const th = sel.map(r => r.thick).filter(t => t != null);
+  return { all, done: done.length, sel, labDone, failed, thr, mm: th.length ? Math.max(...th) : null };
+}
 
 function readForm(root, fields) {
   const data = {};
@@ -1630,6 +1665,9 @@ function readForm(root, fields) {
       const out = {};
       $$('.cl-row', root).forEach(r => { const c = $('[data-col=cleaned]', r).classList.contains('on'), s = $('[data-col=sanitised]', r).classList.contains('on'); if (c || s) out[r.dataset.area] = { cleaned: c, sanitised: s }; });
       data[f.k] = out;
+    } else if (f.type === 'vslices') {
+      data[f.k] = $$('.sl-r', $('[data-vslices]', root)).map(r => ({ pos: $('[data-s=pos]', r).value.trim(), thick: $('[data-s=thick]', r).value.trim(), raw: $('[data-s=raw]', r).value.trim(), dry: $('[data-s=dry]', r).value.trim(), aw: $('[data-s=aw]', r).value.trim() }))
+        .filter(r => r.pos || r.thick || r.raw || r.dry || r.aw).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k === 'pos' ? v : v === '' ? null : Number(v.replace(',', '.'))])));
     } else if (f.type === 'slices') {
       data[f.k] = $$('.sl-r', root).map(r => ({ thick: $('[data-s=thick]', r).value.trim(), raw: $('[data-s=raw]', r).value.trim(), dry: $('[data-s=dry]', r).value.trim() }))
         .filter(r => r.thick || r.raw || r.dry).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === '' ? null : Number(v)])));
@@ -1697,6 +1735,29 @@ function liveCheck(root, fields, ctx = {}) {
       else { o.textContent = '—'; o.className = 'loss'; }
     });
   }
+  if (ctx.kind === 'validation') {
+    const box = $('[data-vslices]', root), awMax = FS().limits.awMax ?? 0.85;
+    const rowsEl = $$('.sl-r', box);
+    const raw = rowsEl.map(r => ({ thick: $('[data-s=thick]', r).value, raw: $('[data-s=raw]', r).value, dry: $('[data-s=dry]', r).value, aw: $('[data-s=aw]', r).value }));
+    const v = valCalc(raw, awMax);
+    rowsEl.forEach((r, i) => {
+      const x = v.all[i], o = $('.loss', r);
+      o.textContent = x.loss != null ? x.loss + '%' : '—'; o.className = 'loss';
+      $('.rk', r).textContent = x.rank ?? '';
+      const lab = v.sel.some(s => s.no === x.no); r.classList.toggle('lab', lab);
+      const aw = $('[data-s=aw]', r); aw.disabled = !lab && !aw.value; aw.classList.toggle('bad', x.aw != null && x.aw >= awMax);
+      const th = parseFloat($('[data-s=thick]', r).value); $('[data-s=thick]', r).style.color = th > FS().limits.thickMax ? 'var(--bad)' : '';
+    });
+    if (v.failed.length) anyFail = true;
+    const sr = data.scaleRead, scaleBad = sr != null && Math.abs(sr - 500) > 5; if (scaleBad) anyFail = true;
+    const out = $('#valInfo', root);
+    if (out) out.innerHTML = `${scaleBad ? `<div class="bad-t" style="margin-bottom:6px"><b>Scale out of tolerance</b> (500 g ± 5 g)</div>` : ''}
+      <div class="between"><span class="muted">Slices complete</span><b>${v.done} of 15</b></div>
+      <div class="between"><span class="muted">Send to lab</span><b>${v.sel.length ? 'Slices ' + v.sel.map(s => s.no).join(', ') : 'Needs 5 slices with dry weights'}</b></div>
+      ${v.failed.length ? `<div class="bad-t" style="margin-top:6px"><b>Slice ${v.failed.map(f => f.no).join(', ')} at or above ${awMax} aw.</b> No threshold. Dry longer and repeat the setup run.</div>`
+        : v.thr != null ? `<div style="margin-top:8px"><span class="muted">Release threshold</span><br><b class="big ok-t">${v.thr}% weight loss</b> <span class="muted">for slices up to ${v.mm ?? '—'} mm</span></div>`
+        : `<div class="muted small" style="margin-top:6px">${v.sel.length ? 'Threshold appears when all 5 lab results are in and below ' + awMax + '.' : ''}</div>`}`;
+  }
   $$('.fail-only', root).forEach(el => el.classList.toggle('hide', !anyFail && !$('textarea', el).value));
   return anyFail;
 }
@@ -1726,14 +1787,14 @@ async function sheetFsForm(opts) {
 
   openSheet(title, `
     ${bcode ? `<div class="between" style="margin-bottom:4px"><span class="code">${esc(bcode)}</span>${note}</div>` : note ? `<div style="margin-bottom:4px">${note}</div>` : ''}
-    ${existing ? `<div class="note info" style="margin:6px 0 4px">You’re correcting a saved record. The original is kept, with your reason.</div>` : ''}
+    ${existing ? `<div class="note info" style="margin:6px 0 4px">${kind === 'validation' ? 'Adding to a saved validation run. Each update is kept in the history.' : 'You’re correcting a saved record. The original is kept, with your reason.'}</div>` : ''}
     ${needInitials ? `<label class="f">Your initials</label><input class="in" data-initials maxlength="8" placeholder="MB" style="text-transform:uppercase"><p class="hint">Signs every record, like on paper. Saved for next time.</p>` : ''}
     ${kind === 'calibration' ? '' : ''}
     ${fields.map(f => fieldHtml(f, base[f.k])).join('')}
     ${kind === 'calibration' ? `<div class="hint" id="calInfo"></div>` : ''}
     ${kind === 'corrective' ? `<label class="f">Batch (if a batch is affected)</label><select class="in" data-batch><option value="">No batch</option>${state.data.batches.map(b => `<option value="${b.id}" ${String(b.id) === String(batchId || existing?.batch_id || '') ? 'selected' : ''}>${esc(b.code)} · ${esc(flavourLabel(b.flavour))}</option>`).join('')}</select>` : ''}
     <label class="f">When</label><input class="in" type="datetime-local" data-at value="${existing ? toLocalInput(existing.at) : timeNow()}">
-    ${existing ? `<label class="f">What changed and why</label><input class="in" data-reason placeholder="Typed 35 instead of 3.5">` : ''}
+    ${existing ? `<label class="f">What changed and why</label><input class="in" data-reason placeholder="Typed 35 instead of 3.5" value="${kind === 'validation' ? 'Results added (dry weights / lab aw)' : ''}">` : ''}
     <div class="err"></div>
     <div class="sh-f"><button class="btn full" data-save>${existing ? 'Save correction' : 'Save'}${FS().initials ? ` · ${esc(FS().initials)}` : ''}</button></div>`, root => {
     const update = () => liveCheck(root, fields, ctx);
@@ -1784,6 +1845,16 @@ async function sheetFsForm(opts) {
       if (opts.back) opts.back(); else closeSheet();
     };
   }, opts.back);
+}
+
+function valRecordHtml(r) {
+  const v = r.result?.derived?.validation; if (!v) return '';
+  const cur = FS().limits.releaseLossPct;
+  return `<div class="card mt" style="overflow-x:auto"><table class="t pp-t"><tr><th>#</th><th>Pos</th><th>mm</th><th>Raw</th><th>Dry</th><th>Loss %</th><th>Rk</th><th>aw</th></tr>${v.rows.map(x =>
+    `<tr${x.lab ? ' style="background:#f6ecd9;font-weight:600"' : ''}><td>${x.no}</td><td>${esc(x.pos || '')}</td><td>${x.thick ?? ''}</td><td>${x.raw ?? ''}</td><td>${x.dry ?? ''}</td><td>${x.loss ?? ''}</td><td>${x.rank ?? ''}</td><td>${x.aw ?? ''}</td></tr>`).join('')}</table>
+    <p class="small muted" style="margin:8px 0 0">Highlighted: the 5 lowest-loss slices sent to the lab.</p></div>
+    ${v.threshold != null ? `<div class="valbox"><span class="muted">Release threshold</span><br><b class="big ok-t">${v.threshold}% weight loss</b> <span class="muted">for slices up to ${v.appliesToMm ?? '—'} mm</span>
+      ${cur === v.threshold ? `<p class="small ok-t" style="margin:6px 0 0">This is your current release threshold.</p>` : `<button class="btn full mt" data-do="fs-use-threshold" data-v="${v.threshold}">Use ${v.threshold}% as the release threshold</button>`}</div>` : ''}`;
 }
 
 /* ---------- one batch's record ---------- */
@@ -1921,6 +1992,7 @@ async function sheetFsRecord(id) {
     if (f.type === 'tick') return v ? '<b class="ok-t">Yes</b>' : '<b class="bad-t">No</b>';
     if (f.type === 'checklist') return Object.entries(v || {}).map(([k, x]) => `${esc(k)}: ${x.cleaned ? 'cleaned' : ''}${x.cleaned && x.sanitised ? ' + ' : ''}${x.sanitised ? 'sanitised' : ''}`).join('<br>') || '—';
     if (f.type === 'choice' && f.options === 'calibration') { const e = state.safety.schema.calibration.find(c => c.id === v); return e ? esc(`${e.label}: ${e.check}`) : '—'; }
+    if (f.type === 'vslices') { const vr = r.result?.derived?.validation; return vr ? `${vr.done} of 15 complete` : '—'; }
     return v == null || v === '' ? '<span class="faint">—</span>' : esc(v) + (f.unit ? ' ' + esc(f.unit) : '');
   };
   openSheet(KIND_LABEL[r.kind], `
@@ -1928,8 +2000,9 @@ async function sheetFsRecord(id) {
     ${(r.result?.fails || []).map(f => `<div class="note" style="margin-top:10px;background:var(--bad-soft);color:var(--bad)"><b>${esc(f)}</b></div>`).join('')}
     <div class="card mt">${r.kind === 'skip' ? `<b>${esc(r.data.title)}</b><p class="muted" style="margin:6px 0 0">Not done: ${esc(r.data.reason)}</p>` :
       fields.map(f => `<div class="kv"><span class="muted">${esc(f.label)}</span><span>${val(f)}</span></div>`).join('')}</div>
-    ${r.replaces ? `<p class="hint">This corrects an earlier entry: ${esc(r.reason || '')}</p>` : ''}
-    ${r.kind !== 'skip' ? `<button class="btn sec2 full mt" data-do="fs-correct" data-id="${r.id}">${r.kind === 'corrective' && !r.data.closed ? 'Update or close' : 'Correct this record'}</button>` : ''}
+    ${r.kind === 'validation' ? valRecordHtml(r) : ''}
+    ${r.replaces ? `<p class="hint">This ${r.kind === 'validation' ? 'updates' : 'corrects'} an earlier entry: ${esc(r.reason || '')}</p>` : ''}
+    ${r.kind !== 'skip' ? `<button class="btn sec2 full mt" data-do="fs-correct" data-id="${r.id}">${r.kind === 'corrective' && !r.data.closed ? 'Update or close' : r.kind === 'validation' ? 'Add dry weights or lab results' : 'Correct this record'}</button>` : ''}
     <label class="f">Not valid?</label>
     <div class="row"><input class="in" data-void-reason placeholder="Entered twice by mistake" style="flex:1"><button class="btn danger sm" style="min-height:46px" data-do="fs-void" data-id="${r.id}">Remove</button></div>
     <p class="hint">Removed records are kept and marked “not valid” on the printout, the same as one line through on paper.</p>`);
@@ -2817,6 +2890,7 @@ document.addEventListener('click', async e => {
   const tk = t.closest('[data-tick]'); if (tk) { tk.classList.toggle('on'); tk.setAttribute('aria-pressed', tk.classList.contains('on')); return; }
   const mini = t.closest('button.mini'); if (mini) { mini.classList.toggle('on'); return; }
   const allc = t.closest('[data-allclean]'); if (allc) { const on = !$$('.clist .mini', allc.parentElement).every(m => m.classList.contains('on')); $$('.clist .mini', allc.closest('.clist')).forEach(m => m.classList.toggle('on', on)); return; }
+  const addv = t.closest('[data-addvslice]'); if (addv) { const box = $('[data-vslices]', addv.parentElement); if ($$('.sl-r', box).length < 25) box.insertAdjacentHTML('beforeend', vsliceRow({}, $$('.sl-r', box).length)); return; }
   const adds = t.closest('[data-addslice]'); if (adds) { const box = $('[data-slices]', adds.parentElement); if ($$('.sl-r', box).length < 20) box.insertAdjacentHTML('beforeend', sliceRow({}, $$('.sl-r', box).length)); return; }
   const ndg = t.closest('[data-nudge]'); if (ndg) { const i = $('input', ndg.parentElement); const v = parseFloat(i.value || '4') + +ndg.dataset.nudge; i.value = Math.round(v * 10) / 10; i.dispatchEvent(new Event('input', { bubbles: true })); return; }
   const ch = t.closest('.choices button'); if (ch && !ch.closest('.days')) { $$('button', ch.parentElement).forEach(b => b.setAttribute('aria-pressed', b === ch)); return; }
@@ -2891,6 +2965,12 @@ document.addEventListener('click', async e => {
     }
     case 'fs-record': if ($('#sheet').classList.contains('on')) { closeSheet(); setTimeout(() => sheetFsRecord(id), 270); } else sheetFsRecord(id); break;
     case 'fs-correct': { const r = state.safety.records.find(x => x.id === id); closeSheet(); setTimeout(() => sheetFsForm({ kind: r.kind, existing: r, batchId: r.batch_id }), 270); break; }
+    case 'fs-use-threshold': {
+      if (!arm(el, 'Tap again to set it')) break;
+      const v = Number(el.dataset.v);
+      if (await act({ action: 'fs-settings', limits: { releaseLossPct: v } })) { toast(`Release threshold set to ${v}%`); render(); }
+      break;
+    }
     case 'fs-void': {
       const reason = $('[data-void-reason]').value.trim();
       if (!reason) { $('[data-void-reason]').focus(); toast('Say why it’s not valid first', true); break; }

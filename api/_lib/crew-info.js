@@ -47,7 +47,7 @@ The best help is keeping supplies stocked and the money side tidy, so he can foc
 Logo and sticker files are in the brand folder Mason shares with you. Check with him before ordering a new sticker design.`],
 
   ['timing', '⏱️', 'How a batch works',
-`1. Beef arrives and gets trimmed and sliced (about 15 mm thick).
+`1. Beef arrives and gets trimmed and sliced (17 mm thick, anything between 14 and 20 mm is fine).
 2. It marinates in vinegar, Worcestershire and salt.
 3. It’s spiced, hung and dried in the KK25 dryer, which holds 25 kg of raw beef.
 4. Once dry, it’s cut, weighed, bagged and labelled.

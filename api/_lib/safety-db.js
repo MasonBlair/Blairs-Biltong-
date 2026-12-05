@@ -9,7 +9,7 @@ import {
   evaluate, dueReminders, batchProgress, releaseChecks, sliceResults, nzToDate
 } from './safety.js';
 
-export const LOG_KINDS = ['chiller', 'cleaning', 'calibration', 'corrective'];
+export const LOG_KINDS = ['chiller', 'cleaning', 'calibration', 'corrective', 'validation'];
 
 export async function fsSettings(c) {
   const s = await getSettings(c);
@@ -288,7 +288,7 @@ export async function printHtml(from, to) {
     return fields.map(f => {
       const v = p.data?.[f.k];
       if (f.type === 'info' || v === undefined || v === null || v === '') return null;
-      if (f.type === 'slices') return `${(v || []).length} slices`;
+      if (f.type === 'slices' || f.type === 'vslices') return `${(v || []).length} slices`;
       if (f.type === 'checklist') return `${f.label}: ${Object.keys(v || {}).join(', ')}`;
       if (f.type === 'tick') return `${f.label}: ${v ? 'Yes' : 'No'}`;
       return `${f.label}: ${v}${f.unit ? ' ' + f.unit : ''}`;
@@ -342,6 +342,15 @@ export async function printHtml(from, to) {
     });
   html += table('Calibration log', 'calibration', ['Date and time', 'Equipment', 'Check', 'Reference', 'Reading', 'Result', 'Action', 'Initials'],
     r => { const e = CALIBRATION.find(c => c.id === r.data.equipment) || {}; return [esc(nzTime(r.at)), esc(e.label || ''), esc(e.check || ''), esc(r.data.reference) + ' ' + esc(e.unit || ''), esc(r.data.reading) + ' ' + esc(e.unit || ''), resultLine(r), esc(r.data.action || ''), esc(r.initials || '')]; });
+  const vals = current.filter(r => r.kind === 'validation');
+  if (vals.length) html += `<section><h2>Water activity validation (setup) records</h2>${vals.map(r => {
+    const v = r.result?.derived?.validation || { rows: [] };
+    return `<div class="sec"><p class="meta">${esc(nzTime(r.at))} · ${esc(r.initials || '')} · ${resultLine(r)}</p>
+      <table>${LOG_FORMS.validation.fields.filter(f => f.type !== 'vslices').map(f => `<tr><td>${esc(f.label)}</td><td>${esc(r.data[f.k] ?? '—')}${f.unit && r.data[f.k] != null ? ' ' + esc(f.unit) : ''}</td></tr>`).join('')}
+      <tr><td><b>Release threshold</b></td><td><b>${v.threshold != null ? esc(v.threshold) + '% weight loss, slices up to ' + esc(v.appliesToMm ?? '—') + ' mm' : 'Not set'}</b></td></tr></table>
+      <table class="grid"><tr><th>Slice</th><th>Position</th><th>Thick mm</th><th>Raw g</th><th>Dry g</th><th>Loss g</th><th>Loss %</th><th>Rank</th><th>Lab</th><th>aw</th></tr>${v.rows.map(x =>
+        `<tr><td>${x.no}</td><td>${esc(x.pos)}</td><td>${x.thick ?? ''}</td><td>${x.raw ?? ''}</td><td>${x.dry ?? ''}</td><td>${x.lossG ?? ''}</td><td>${x.loss ?? ''}</td><td>${x.rank ?? ''}</td><td>${x.lab ? '✓' : ''}</td><td>${x.aw ?? ''}</td></tr>`).join('')}</table>${edits(r)}</div>`;
+  }).join('')}</section>`;
   html += `<section><h2>Corrective action records</h2>${current.filter(r => r.kind === 'corrective').map(r => `<div class="sec"><p class="meta">${esc(nzTime(r.at))} · ${esc(r.initials || '')}${r.code ? ' · Batch ' + esc(r.code) : ''} · ${r.data.closed ? '<span class="ok">Closed</span>' : '<span class="warn">Open</span>'}</p>
      <table>${LOG_FORMS.corrective.fields.filter(f => f.k !== 'closed').map(f => `<tr><td>${esc(f.label)}</td><td>${esc(r.data[f.k] || '—')}</td></tr>`).join('')}</table>${edits(r)}</div>`).join('') || '<p class="dim">None in this period.</p>'}</section>`;
   const skips = current.filter(r => r.kind === 'skip' && new Date(r.at) >= start && new Date(r.at) <= end);

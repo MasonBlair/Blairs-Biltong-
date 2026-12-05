@@ -40,7 +40,7 @@ export const FS_REMINDER_DEFAULTS = [
 
 /* ------------------------------------------------------------------ schema */
 // Field types: text, area, num, tick (a box that should be ticked), choice,
-// time, info (worked out for you), slices (the 10-slice table), checklist.
+// time, info (worked out for you), slices (the 10-slice table), vslices (validation setup table), checklist.
 // `limit: { max: 'chillerMax' }` points at FS_DEFAULTS.limits.
 export const CLEAN_AREAS = [
   'Benches, boards, knives, slicer, containers',
@@ -154,6 +154,17 @@ export const LOG_FORMS = {
     { k: 'reading', type: 'num', label: 'Reading', dec: true, req: true },
     { k: 'action', type: 'area', label: 'Action taken (if out of tolerance)', failOnly: true }
   ] },
+  validation: { title: 'Water activity validation', fields: [
+    { k: 'batchCode', type: 'text', label: 'Batch no.' },
+    { k: 'product', type: 'choice', label: 'Product', options: ['Original', 'Dry Heat'] },
+    { k: 'loadKg', type: 'num', label: 'Raw load in dryer', unit: 'kg', dec: true },
+    { k: 'settingC', type: 'num', label: 'Dryer setting', unit: '°C', dec: true },
+    { k: 'scaleRead', type: 'num', label: '500 g check weight reads', unit: 'g', dec: true },
+    { k: 'rows', type: 'vslices', label: 'Setup slices' },
+    { k: 'lab', type: 'text', label: 'Laboratory', remember: true, placeholder: 'Eurofins, Frankton' },
+    { k: 'labRef', type: 'text', label: 'Lab order / report no.' },
+    { k: 'notes', type: 'area', label: 'Notes' }
+  ] },
   corrective: { title: 'Corrective action', fields: [
     { k: 'what', type: 'area', label: 'What happened', req: true },
     { k: 'limit', type: 'text', label: 'Which limit or control was affected' },
@@ -215,6 +226,31 @@ export function sliceResults(rows, limits) {
 }
 
 /**
+ * Validation (setup) run: loss % per slice, the 5 lowest go to the lab, and
+ * if all 5 come back below the aw limit the lowest of their losses becomes
+ * the release threshold (MPI % weight loss method).
+ */
+export function validationResults(rows, awMax = 0.85) {
+  const all = (rows || []).map((r, i) => {
+    const raw = num(r.raw), dry = num(r.dry);
+    const lossG = raw != null && dry != null ? r1(raw - dry) : null;
+    const loss = raw && dry != null && raw > 0 ? r1((raw - dry) / raw * 100) : null;
+    return { no: i + 1, pos: r.pos || '', thick: num(r.thick), raw, dry, lossG, loss, aw: num(r.aw), rank: null, lab: false };
+  });
+  const done = all.filter(r => r.loss != null).sort((a, b) => a.loss - b.loss || (b.thick ?? 0) - (a.thick ?? 0));
+  done.forEach((r, i) => { r.rank = i + 1; });
+  const ready = done.length >= 5;
+  const selected = ready ? done.slice(0, 5) : [];
+  selected.forEach(r => { r.lab = true; });
+  const labDone = selected.length === 5 && selected.every(r => r.aw != null);
+  const failed = selected.filter(r => r.aw != null && r.aw >= awMax);
+  const threshold = labDone && !failed.length ? Math.min(...selected.map(r => r.loss)) : null;
+  const thicks = selected.map(r => r.thick).filter(t => t != null);
+  return { rows: all, done: done.length, selected: selected.map(r => r.no), labDone, failed: failed.map(r => r.no),
+    threshold, appliesToMm: thicks.length ? Math.max(...thicks) : null };
+}
+
+/**
  * Work out pass / fail for one record. `ctx.sections` holds the batch's
  * other current sections (for salt per kg, hours, yield).
  */
@@ -264,6 +300,17 @@ export function evaluate(kind, section, data, at, settings, ctx = {}) {
     if (section === 'post' && kg && num(data.finalKg)) derived.yield = `${r1(num(data.finalKg) / kg * 100)}% of trimmed weight`;
   }
 
+  if (kind === 'validation') {
+    const v = validationResults(data.rows, limits.awMax);
+    derived.validation = v;
+    const sr = num(data.scaleRead);
+    if (sr != null && Math.abs(sr - 500) > 5) fails.push(`Scale check ${sr} g on a 500 g weight (tolerance ± 5 g)`);
+    const thickest = Math.max(...v.rows.map(r => r.thick ?? 0));
+    if (thickest > limits.thickMax) notes.push(`Thickest slice ${thickest} mm is over the ${limits.thickMax} mm spec`);
+    v.failed.forEach(no => { const r = v.rows[no - 1]; fails.push(`Slice ${no}: aw ${r.aw} (must be below ${limits.awMax})`); });
+    if (v.done < 15) notes.push(`${15 - v.done} more slice${v.done === 14 ? '' : 's'} with raw and dry weights (15 needed)`);
+    else if (!v.labDone) notes.push('Lab aw results still to enter for the 5 selected slices');
+  }
   if (kind === 'calibration') {
     const eq = CALIBRATION.find(c => c.id === data.equipment);
     const ref = num(data.reference), rd = num(data.reading);
@@ -281,7 +328,8 @@ export function evaluate(kind, section, data, at, settings, ctx = {}) {
   if (['chiller', 'calibration'].includes(kind) && fails.length && !String(data.action || '').trim()) missing.push('Action taken');
 
   // pass: true = all good, false = a limit failed, null = not finished yet.
-  const pass = kind === 'corrective' ? null : fails.length ? false : missing.length ? null : true;
+  const pass = kind === 'corrective' ? null : fails.length ? false : missing.length ? null
+    : kind === 'validation' ? (derived.validation.threshold != null ? true : null) : true;
   return { pass, fails, notes, missing, derived };
 }
 

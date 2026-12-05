@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Batch &amp; Safety — Blair's Biltong</title>
+<link rel="icon" href="assets/blairs-logo.png">
+<link rel="apple-touch-icon" href="assets/safety-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Batch Log">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#263c28">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app/boss.css?v=2">
+</head>
+<body>
+<header class="kitchen">
+  <img src="assets/blairs-logo.png" alt="">
+  <h1 id="title">Batch &amp; Safety</h1>
+  <span class="sp"></span>
+  <a class="icon-btn hide" id="switchApp" href="dispatch.html" aria-label="Open Dispatch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20.5h18"/><path d="M6 20.5v-7M11 20.5V6.5M16 20.5v-10M20.5 20.5V3.5"/></svg></a>
+  <button class="icon-btn hide" id="refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
+  <button class="icon-btn hide" id="settingsBtn" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg></button>
+</header>
+
+<main>
+  <section id="login">
+    <div class="card">
+      <h2>Kitchen login</h2>
+      <p class="muted small" style="margin:0 0 14px">Batch records and food safety logs for Blair’s Biltong.</p>
+      <label class="f" for="pw">Dispatch password</label>
+      <input class="in" id="pw" type="password" autocomplete="current-password">
+      <button class="btn full mt" id="go">Open</button>
+      <div class="err" id="loginMsg"></div>
+    </div>
+  </section>
+  <section id="view" class="hide"></section>
+</main>
+
+<nav class="tabs hide" id="tabs"><div class="in">
+  <button data-tab="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11.5h13V9"/><path d="M10 20.5v-6h4v6"/></svg>Kitchen</button>
+  <button data-tab="batches"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4 8.5-4"/></svg>Batches</button>
+  <button data-tab="safety"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 19.5 6v5.6c0 4.4-3.1 8.1-7.5 9.2-4.4-1.1-7.5-4.8-7.5-9.2V6z"/><path d="m8.8 12.2 2.3 2.3 4.3-4.6"/></svg>Safety<span class="badge hide" id="fsBadge"></span></button>
+</div></nav>
+
+<div class="scrim hide" id="scrim"></div>
+<div class="sheet hide" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle">
+  <div class="sh-h"><button class="icon-btn back hide" id="shBack" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></button><h3 id="shTitle"></h3><button class="icon-btn" data-do="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="sh-b" id="shBody"></div>
+</div>
+<div class="toast" id="toast" role="status"><span id="toastText"></span><button id="toastAct" class="hide"></button></div>
+
+<script>window.APP_MODE = 'kitchen';</script>
+<script src="app/boss.js?v=2"></script>
+</body>
+</html>

@@ -1,6 +1,13 @@
 # Boss dashboard: stock, batches, supplies, numbers
 
-Lives behind the Dispatch app (`/dispatch.html`), same password. Tabs:
+Two home-screen apps, same password, one shared codebase (`app/boss.js` + `app/boss.css`):
+
+- **Dispatch** (`/dispatch.html`): Today, Orders, Stock, Numbers. Today shows a Batch & Safety card (batches on the go, checks due, open corrective actions) that opens the other app.
+- **Batch & Safety** (`/safety.html`, home-screen name "Batch Log"): Kitchen, Batches, Safety. Kitchen is the production home screen: checks due, batches on the go, quick log buttons, last few records. Settings (top right) opens Safety settings.
+
+The shield / chart button in each header jumps to the other app. A link to a tab that lives in the other app (e.g. a "Needs attention" row about a batch) opens that app on that tab. To add Batch & Safety to the phone: open `blairsbiltong.co.nz/safety.html` in Safari, Share, Add to Home Screen.
+
+Tabs:
 
 - **Today**: orders to ship, last 7 days, bags on hand, when to start the next batch, anything needing attention.
 - **Orders**: the dispatch page as before, plus which batch each order's bags came from.

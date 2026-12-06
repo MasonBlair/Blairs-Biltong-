@@ -1270,10 +1270,10 @@ function fieldHtml(f, v) {
       const lim = L ? `${L.max != null ? (L.strict ? 'below ' : '≤ ') + L.max : '≥ ' + L.min}${f.unit && f.unit !== '°C' ? ' ' + f.unit : f.unit ? ' °C' : ''}` : '';
       if (f.big) return `<label class="f">${esc(f.label)}${lim ? ` <span class="lim">limit ${lim}</span>` : ''}</label>
         <div class="bignum" data-numwrap="${f.k}"><button type="button" data-nudge="${f.unit === '°C' ? -0.1 : -0.5}" aria-label="Lower">−</button>
-        <input data-k="${f.k}" inputmode="decimal" value="${esc(v ?? '')}" placeholder="0.0"><span class="u">${esc(f.unit || '')}</span>
+        <input data-k="${f.k}" inputmode="decimal" value="${esc(v ?? '')}" placeholder="0.0"><span class="u">${esc(f.unit || '')}</span>${f.unit === '°C' ? '<button type="button" class="pm pm-big" data-flipsign aria-label="Switch between above and below zero">±</button>' : ''}
         <button type="button" data-nudge="${f.unit === '°C' ? 0.1 : 0.5}" aria-label="Higher">+</button></div><div class="live" data-live="${f.k}"></div>`;
       return `<label class="f" for="${id}">${esc(f.label)}${lim ? ` <span class="lim">limit ${lim}</span>` : ''}</label>
-        <div class="numrow" data-numwrap="${f.k}"><input class="in" id="${id}" data-k="${f.k}" inputmode="${f.dec ? 'decimal' : 'numeric'}" value="${esc(v ?? '')}">${f.unit ? `<span class="u">${esc(f.unit)}</span>` : ''}<span class="live" data-live="${f.k}"></span></div>`;
+        <div class="numrow" data-numwrap="${f.k}">${f.unit === '°C' ? '<button type="button" class="pm" data-flipsign aria-label="Switch between above and below zero">±</button>' : ''}<input class="in" id="${id}" data-k="${f.k}" inputmode="${f.dec ? 'decimal' : 'numeric'}" value="${esc(v ?? '')}">${f.unit ? `<span class="u">${esc(f.unit)}</span>` : ''}<span class="live" data-live="${f.k}"></span></div>`;
     }
     case 'checklist': {
       const val = v || {};
@@ -1340,7 +1340,7 @@ function readForm(root, fields) {
     } else {
       const el = $(`[data-k="${f.k}"]`, root); if (!el) continue;
       const v = el.value.trim();
-      data[f.k] = f.type === 'num' ? (v === '' ? null : Number(v.replace(',', '.'))) : v;
+      data[f.k] = f.type === 'num' ? (v === '' ? null : Number(v.replace(',', '.').replace(/[−–]/g, '-'))) : v;
     }
   }
   return data;
@@ -2560,6 +2560,7 @@ document.addEventListener('click', async e => {
   const allc = t.closest('[data-allclean]'); if (allc) { const on = !$$('.clist .mini', allc.parentElement).every(m => m.classList.contains('on')); $$('.clist .mini', allc.closest('.clist')).forEach(m => m.classList.toggle('on', on)); return; }
   const addv = t.closest('[data-addvslice]'); if (addv) { const box = $('[data-vslices]', addv.parentElement); if ($$('.sl-r', box).length < 25) box.insertAdjacentHTML('beforeend', vsliceRow({}, $$('.sl-r', box).length)); return; }
   const adds = t.closest('[data-addslice]'); if (adds) { const box = $('[data-slices]', adds.parentElement); if ($$('.sl-r', box).length < 20) box.insertAdjacentHTML('beforeend', sliceRow({}, $$('.sl-r', box).length)); return; }
+  const flip = t.closest('[data-flipsign]'); if (flip) { const i = $('input', flip.parentElement); const v = i.value.trim().replace(/^[−–]/, '-'); i.value = v.startsWith('-') ? v.slice(1) : '-' + (v || ''); i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); return; }
   const ndg = t.closest('[data-nudge]'); if (ndg) { const i = $('input', ndg.parentElement); const v = parseFloat(i.value || '4') + +ndg.dataset.nudge; i.value = Math.round(v * 10) / 10; i.dispatchEvent(new Event('input', { bubbles: true })); return; }
   const ch = t.closest('.choices button'); if (ch && !ch.closest('.days')) { $$('button', ch.parentElement).forEach(b => b.setAttribute('aria-pressed', b === ch)); return; }
   const st = t.closest('.stepper button'); if (st) {

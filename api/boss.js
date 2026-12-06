@@ -26,12 +26,13 @@ import { syncFinance, financeRows } from './_lib/finance.js';
 import { labelCopy, cleanLabelCopy } from './_lib/labels.js';
 import {
   tradeSummary, directView, saveCustomer, saveOrder, orderStatus, orderPaid,
-  supplierView, saveSupplier, saveSupplierItem, addToOrder, updateLine, orderPlaced, receiveOrder, poUpdate
+  supplierView, saveSupplier, saveSupplierItem, addToOrder, updateLine, orderPlaced, receiveOrder, poUpdate,
+  partnerView, savePartner, makeInvoice, invoiceStatus, invoiceToken, readInvoiceToken, invoiceHtml
 } from './_lib/trade.js';
 import { savePostage, postageCents } from './mark-shipped.js';
 import { economics, marginPicture, costGaps, cleanCosting } from './_lib/costing.js';
 
-const SALE_REASONS = ['online', 'honesty', 'pickup', 'wholesale'];
+const SALE_REASONS = ['online', 'honesty', 'pickup', 'wholesale', 'rfk'];
 const BAG_SIZES = Object.keys(meta.SIZES).map(Number);
 const day = 86_400_000;
 const addDays = (d, n) => new Date(new Date(d + 'T12:00:00Z').getTime() + n * day).toISOString().slice(0, 10);
@@ -58,12 +59,20 @@ export async function GET(request) {
       'Content-Type': 'application/json', 'Cache-Control': 'no-store',
       'Content-Disposition': `attachment; filename="blairs-biltong-backup-${todayNZ()}.json"` } });
   }
+  // Invoice page: same idea, its own short-lived link.
+  if (url.searchParams.get('invoice')) {
+    const id = readInvoiceToken(url.searchParams.get('invoice'));
+    const html = id && hasDb() ? await invoiceHtml(id) : null;
+    if (!html) return new Response('This invoice link has expired. Open it again from the RFK tab.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+  }
   if (!authorised(request)) return json({ error: 'Wrong password' }, 401);
   if (!hasDb()) return json({ error: 'no_db' }, 503);
   try {
     if (url.searchParams.get('safety')) return json(await safetyView());
     if (url.searchParams.get('trade') === 'direct') return json(await directView());
     if (url.searchParams.get('trade') === 'suppliers') return json(await supplierView());
+    if (url.searchParams.get('trade') === 'partner') return json(await partnerView());
     if (url.searchParams.get('record')) return json(await batchRecord(int(url.searchParams.get('record'))));
     if (url.searchParams.get('batch')) return json(await batchDetail(int(url.searchParams.get('batch'))));
     if (url.searchParams.get('sku')) return json(await skuDetail(url.searchParams.get('sku')));
@@ -188,6 +197,16 @@ function buildNumbers({ today, sales, products, batches, settings, money = [] })
     };
   };
 
+  // This week so far (Mon–today) by channel: bags and dollars, for the Orders overview.
+  const thisWeek = () => {
+    const start = addDays(today, -((new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7));
+    const rows = sales.filter(r => r.d >= start), mrows = money.filter(m => m.d >= start);
+    const by = {};
+    for (const r of rows) { const x = by[r.reason] ||= { units: 0, cents: 0 }; x.units += r.units; if (r.reason !== 'online' || !moneyIds.has(r.ref)) x.cents += r.cents; }
+    if (mrows.length) (by.online ||= { units: 0, cents: 0 }).cents += paidCents(mrows);
+    return { start, byReason: by, units: rows.reduce((a, r) => a + r.units, 0), cents: Object.values(by).reduce((a, x) => a + x.cents, 0) };
+  };
+
   // Weekly totals for the last 12 weeks (Mon–Sun, NZ time).
   const dow = (new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7;
   const thisMonday = addDays(today, -dow);
@@ -248,7 +267,7 @@ function buildNumbers({ today, sales, products, batches, settings, money = [] })
   };
 
   return {
-    d7: withProfit(period(7)), d30: withProfit(period(30)), d90: withProfit(period(90)), weeks, pace, forecast,
+    d7: withProfit(period(7)), d30: withProfit(period(30)), d90: withProfit(period(90)), weeks, pace, forecast, thisWeek: thisWeek(),
     avgYield: avgYield ? Math.round(avgYield) : null, costPer100g, margins,
     stockValue: products.reduce((a, p) => a + Math.max(0, p.onHand) * p.price, 0)
   };
@@ -257,6 +276,11 @@ function buildNumbers({ today, sales, products, batches, settings, money = [] })
 function buildAlerts({ today, products, batches, supplies, settings, numbers, safety, trade }) {
   const out = [];
   for (const d of trade?.dueToday || []) out.push({ key: `due:${d.id}`, level: 'warn', tab: 'orders', seg: 'direct', text: `${d.name} is due ${d.due < today ? 'since ' + d.due : 'today'}: ${d.items}.` });
+  const pt = trade?.partner;
+  if (pt?.setUp && pt.toInvoice && pt.toInvoiceSince && daysBetween(pt.toInvoiceSince, today) >= 6)
+    out.push({ key: `inv:${pt.toInvoiceSince}`, level: 'info', tab: 'orders', seg: 'rfk', text: `${pt.name}: $${(pt.toInvoice / 100).toFixed(2)} delivered and not invoiced yet (since ${pt.toInvoiceSince}).` });
+  if (pt?.setUp && pt.owed && pt.owedDue && pt.owedDue < today)
+    out.push({ key: `invdue:${pt.owedDue}`, level: 'warn', tab: 'orders', seg: 'rfk', text: `${pt.name} invoice overdue: $${(pt.owed / 100).toFixed(2)} was due ${pt.owedDue}.` });
   if (trade?.owedOrders) out.push({ key: `owed:${trade.owed}`, level: 'info', tab: 'orders', seg: 'direct', text: `${trade.owedOrders} delivered order${trade.owedOrders > 1 ? 's' : ''} not paid yet: $${(trade.owed / 100).toFixed(2)} owed.` });
   for (const c of safety?.openCorrective || []) out.push({ key: `ca:${c.id}`, fixed: true, level: 'bad', tab: 'safety', text: `Open corrective action: ${String(c.what || '').slice(0, 70)}` });
   for (const f of safety?.recentFails || []) {
@@ -356,7 +380,7 @@ const ACTIONS = {
       if (!OUT_REASONS.includes(b.reason)) fail('Pick a reason');
       let unit = null;
       if (['honesty', 'pickup'].includes(b.reason)) unit = priceOf(sku);
-      if (b.reason === 'wholesale') unit = int(b.unitCents) ?? null;
+      if (b.reason === 'wholesale' || b.reason === 'rfk') unit = int(b.unitCents) ?? null;
       await takeStock(c, { sku, qty, reason: b.reason, note, unitCents: unit, batchId: int(b.batchId) || null });
     }
     return { msg: 'Saved' };
@@ -594,7 +618,10 @@ const ACTIONS = {
   'customer-save': (c, b) => saveCustomer(c, b, fail),
   'order-save': (c, b) => saveOrder(c, b, fail),
   'order-status': (c, b) => orderStatus(c, b, fail),
-  'order-paid': (c, b) => orderPaid(c, b),
+  'order-paid': (c, b) => orderPaid(c, b, fail),
+  'partner-save': (c, b) => savePartner(c, b, fail),
+  'invoice-make': (c, b) => makeInvoice(c, b, fail),
+  'invoice-status': (c, b) => invoiceStatus(c, b, fail),
   'supplier-save': (c, b) => saveSupplier(c, b, fail),
   'supplier-item-save': (c, b) => saveSupplierItem(c, b, fail),
   'po-add': (c, b) => addToOrder(c, b, fail),
@@ -710,6 +737,10 @@ export async function POST(request) {
       const site = (process.env.SITE_URL || new URL(request.url).origin).replace(/\/+$/, '');
       const param = body.action === 'fs-print-link' ? 'print' : 'export';
       return json({ url: `${site}/api/boss?${param}=${encodeURIComponent(printToken(from, to))}` });
+    }
+    if (body.action === 'invoice-link') {
+      const site = (process.env.SITE_URL || new URL(request.url).origin).replace(/\/+$/, '');
+      return json({ url: `${site}/api/boss?invoice=${encodeURIComponent(invoiceToken(body.id))}` });
     }
     if (body.action === 'test-alert') {
       const r = await sendMail({ subject: 'Test alert from your dashboard', html: wrapEmail('Alerts are working', ['<p>Low-stock and reorder alerts will arrive like this.</p>']), text: 'Alerts are working.' });

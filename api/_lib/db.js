@@ -303,6 +303,28 @@ const MIGRATIONS = [
     sort       int NOT NULL DEFAULT 100,
     updated_at timestamptz NOT NULL DEFAULT now()
   );
+  `,
+  // 8 — partner accounts (Real Food Kitchen): weekly invoices for the bags they take
+  `
+  CREATE TABLE IF NOT EXISTS invoices (
+    id             serial PRIMARY KEY,
+    number         text NOT NULL,
+    customer_id    int REFERENCES customers(id),
+    period_from    date,
+    period_to      date,
+    lines          jsonb NOT NULL DEFAULT '[]',   -- [{ sku, label, qty, unit_cents, cents }]
+    subtotal_cents int NOT NULL DEFAULT 0,
+    gst_cents      int NOT NULL DEFAULT 0,
+    total_cents    int NOT NULL DEFAULT 0,
+    status         text NOT NULL DEFAULT 'draft', -- draft | sent | paid | void
+    due_on         date,
+    notes          text,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    sent_at        timestamptz,
+    paid_at        timestamptz
+  );
+  ALTER TABLE direct_orders ADD COLUMN IF NOT EXISTS invoice_id int REFERENCES invoices(id);
+  CREATE INDEX IF NOT EXISTS direct_orders_invoice_idx ON direct_orders (invoice_id);
   `
 ];
 

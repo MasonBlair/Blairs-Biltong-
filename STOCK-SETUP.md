@@ -10,7 +10,13 @@ The shield / chart button in each header jumps to the other app. A link to a tab
 Tabs:
 
 - **Today**: orders to ship, last 7 days, bags on hand, when to start the next batch, anything needing attention.
-- **Orders**: the dispatch page as before, plus which batch each order's bags came from.
+- **Orders**:
+  - **Overview** (opens first): every order from every channel in one flow (To pack → Packed → Waiting on money → Done this week), colour-coded Website / Direct / Wholesale / RFK. This week's takings split by channel, and bags promised to open orders against bags on the shelf, per size, with what's coming from batches on the go. Tap an order to move it along.
+  - **Website**: the dispatch page as before, plus which batch each order's bags came from.
+  - **Direct**: texts, mates, gyms, markets. RFK orders live on their own tab instead.
+  - **RFK**: Real Food Kitchen as a partner account. RFK orders take bags out of stock under their own "Real Food Kitchen" reason, so Numbers shows RFK as its own channel. Delivered orders build up as "to invoice"; Make invoice puts them all on one numbered invoice (INV-0001…) that opens as a page to print or save as a PDF. Mark it sent, then paid (which marks its orders paid). Voiding puts the orders back to "to invoice". A 10-week chart shows bags and dollars, coloured paid / invoiced / to invoice. Alerts flag anything delivered and not invoiced after 6 days, and overdue invoices.
+  - **What to charge RFK** (RFK tab → Work it out): price by % off shop price, cost plus a markup, or a profit split, against your real cost per bag. Shows what you keep, what RFK keeps selling at shop price, and the same bag on the website. A weekly view uses the sizes RFK has actually been taking, with an optional value for the kitchen, power and salt RFK provides. "Use these as my RFK prices" saves them.
+  - **Suppliers**: shopping list, purchase orders, receiving at real cost.
 - **Stock**: bags per flavour and size (tap one for batch breakdown, history and settings), Record in / out, Stocktake. **Supplies**: pouches, labels and ingredients, with reorder levels.
 - **Batches**: start a batch, move it through marinate → dry → ready → pack. Packing puts bags into stock with a best-before. Each batch shows yield, weight loss, cost, and who got its bags (for recalls).
 - **Recipe** (Today, Batches, and inside a marinating batch): type the trimmed weight and it lists the marinade (salt, malt vinegar in grams, Lea & Perrins) and the spice mix, with tick boxes. Recipe amounts per kg are editable under Edit the recipe; Dry Heat chilli is blank until you set it.

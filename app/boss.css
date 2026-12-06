@@ -334,3 +334,46 @@ a.icon-btn{text-decoration:none}
 .pm{flex:none;min-width:40px;height:40px;border:1px solid var(--line-2);border-radius:10px;background:var(--card);font:600 18px/1 'Barlow',sans-serif;color:var(--ink)}
 .pm:active{background:var(--gold-soft)}
 .bignum .pm-big{width:44px;height:44px;margin:0 4px 0 8px;border:1px solid var(--line-2);border-radius:10px;background:var(--card);font-size:18px}
+
+/* ---------- Orders: overview board, RFK, pricing ---------- */
+.seg.scroll{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.seg.scroll::-webkit-scrollbar{display:none}
+.seg.scroll button{flex:1 0 auto;padding:0 12px}
+.week{padding:14px 16px}
+.week-v{font:600 30px/1.1 'Oswald',sans-serif;margin:4px 0 10px}
+.week .legend .faint{margin-left:2px}
+.flow{display:flex;align-items:stretch;gap:4px;margin-top:4px}
+.flow-a{align-self:center;color:var(--faint);font-size:18px}
+.flow-s{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 8px 9px;display:flex;flex-direction:column}
+.flow-s .k{font-size:11px;color:var(--muted);line-height:1.15;min-height:25px}
+.flow-s .v{font:600 21px/1.1 'Oswald',sans-serif;margin:3px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flow-s.warn{border-color:var(--warn);background:var(--warn-soft)}.flow-s.gold .v{color:var(--gold-2)}.flow-s.ok .v{color:var(--ok)}
+.flow-bar{display:flex;height:5px;border-radius:3px;overflow:hidden;gap:1px;margin-top:auto}
+.flow-bar i{display:block}
+.card.flush{padding:0;overflow:hidden}
+.oc{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:11px 14px 11px 16px;position:relative}
+.oc:first-child{border-top:0}
+.oc::before{content:'';position:absolute;left:0;top:8px;bottom:8px;width:4px;border-radius:0 3px 3px 0;background:var(--c)}
+.oc:active{background:var(--cream)}
+.oc-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.oc-t{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oc-d{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oc-end{display:flex;flex-direction:column;align-items:flex-end;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.oc-end b{font-size:15px;color:var(--ink)}
+.chdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.dem{margin:4px 0 12px}
+.dem-b{position:relative;height:12px;border-radius:6px;background:#efe8da;margin:5px 0 3px;overflow:hidden}
+.dem-b i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
+.dem-b .have{background:#dcc497}
+.dem-b .need{background:var(--ink);height:6px;top:3px;bottom:auto;border-radius:3px}
+.dem-b .need.over{background:var(--bad)}
+.wkchart{display:flex;align-items:flex-end;gap:5px;height:132px;padding-top:4px}
+.wk{flex:1;display:flex;flex-direction:column;align-items:center;height:100%;min-width:0}
+.wk-n{font-size:11px;color:var(--muted);height:15px}
+.wk-b{flex:1;width:100%;max-width:26px;display:flex;flex-direction:column-reverse;border-radius:4px 4px 0 0;overflow:hidden;background:#f4efe5}
+.wk-b i{display:block;width:100%}
+.wk-d{font-size:10.5px;color:var(--faint);margin-top:4px}
+.slide{display:flex;align-items:center;gap:12px;margin-top:10px}
+.slide input{flex:1;accent-color:var(--gold)}
+.slide b{font:600 20px/1 'Oswald',sans-serif;min-width:52px;text-align:right}
+.ctitle{font:600 17px/1.2 'Oswald',sans-serif;letter-spacing:.04em;text-transform:uppercase;margin:0}

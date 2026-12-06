@@ -215,10 +215,12 @@ function alertRow(a) {
 
 /* ================================================================== ORDERS */
 function viewOrders() {
-  const seg = state.ordersSeg || 'website';
+  const seg = state.ordersSeg || 'board';
   if (seg === 'direct') return ordersSegBar() + viewDirect();
+  if (seg === 'rfk') return ordersSegBar() + viewPartner();
   if (seg === 'suppliers') return ordersSegBar() + viewSuppliers();
-  return ordersSegBar() + viewWebsite();
+  if (seg === 'website') return ordersSegBar() + viewWebsite();
+  return ordersSegBar() + viewBoard();
 }
 function viewWebsite() {
   if (!state.orders) return '<div class="skel"></div><div class="skel"></div>';
@@ -2259,6 +2261,12 @@ function sheetLabels(pre = {}) {
 /* ================================================================== ORDER TRACKER
    Orders tab: Website (Stripe, as before) · Direct (everything else) · Suppliers. */
 const CHANNELS = [['text', 'Text / call'], ['in person', 'In person'], ['wholesale', 'Wholesale'], ['market', 'Market'], ['other', 'Other']];
+// Colour per channel, used on the overview board, the weekly bar and RFK charts.
+const CH = {
+  online: ['Website', '#b9873c'], direct: ['Direct', '#4b5f73'], wholesale: ['Wholesale', '#8a6aa8'], rfk: ['RFK', '#3d6a37']
+};
+const chOf = o => o.channel === 'rfk' ? 'rfk' : o.channel === 'wholesale' ? 'wholesale' : 'direct';
+const partnerName = () => state.data?.trade?.partner?.name || state.partner?.partner?.name || 'Real Food Kitchen';
 const ORDER_STATUS = { new: 'New', ready: 'Packed', done: 'Delivered', cancelled: 'Cancelled' };
 
 async function loadTrade(which) {
@@ -2267,12 +2275,11 @@ async function loadTrade(which) {
   return r.ok;
 }
 function ordersSegBar() {
-  const seg = state.ordersSeg || 'website';
-  const t = state.data?.trade;
-  return `<div class="seg" role="group">
-    <button data-oseg="website" aria-pressed="${seg === 'website'}">Website</button>
-    <button data-oseg="direct" aria-pressed="${seg === 'direct'}">Direct${t?.open ? ` · ${t.open}` : ''}</button>
-    <button data-oseg="suppliers" aria-pressed="${seg === 'suppliers'}">Suppliers${t?.poOrdered ? ` · ${t.poOrdered}` : ''}</button></div>`;
+  const seg = state.ordersSeg || 'board';
+  const t = state.data?.trade, toShip = state.orders ? state.orders.filter(o => !o.shippedAt).length : 0;
+  const b = (k, l) => `<button data-oseg="${k}" aria-pressed="${seg === k}">${l}</button>`;
+  return `<div class="seg scroll" role="group">${b('board', 'Overview')}${b('website', `Website${toShip ? ` · ${toShip}` : ''}`)}${b('direct', `Direct${t?.open ? ` · ${t.open}` : ''}`)}
+    ${b('rfk', `RFK${t?.partner?.open ? ` · ${t.partner.open}` : ''}`)}${b('suppliers', `Suppliers${t?.poOrdered ? ` · ${t.poOrdered}` : ''}`)}</div>`;
 }
 
 /* ---------------- Direct ---------------- */
@@ -2306,15 +2313,16 @@ function directCard(o) {
   const late = o.due_on && st !== 'done' && st !== 'cancelled' && o.due_on <= state.data.today;
   const next = { new: ['ready', 'Packed'], ready: ['done', 'Delivered'] }[st];
   return `<div class="card dorder ${st === 'cancelled' ? 'shipped' : ''}">
-    <div class="between"><span class="row" style="gap:6px;flex-wrap:wrap"><b style="font:600 18px/1.2 Oswald,sans-serif">${esc(o.name || 'No name')}</b>
-      <span class="chip plain">${esc((CHANNELS.find(c => c[0] === o.channel) || [, o.channel])[1])}</span>${o.preorder ? '<span class="chip gold">Pre-order</span>' : ''}</span>
+    <div class="between"><span class="row" style="gap:6px;flex-wrap:wrap"><b style="font:600 18px/1.2 Oswald,sans-serif">${esc(o.channel === 'rfk' ? partnerName() : o.name || 'No name')}</b>
+      <span class="chip plain">${o.channel === 'rfk' ? 'RFK' : esc((CHANNELS.find(c => c[0] === o.channel) || [, o.channel])[1])}</span>${o.preorder ? '<span class="chip gold">Pre-order</span>' : ''}</span>
       <span class="chip ${st === 'done' ? 'ok' : st === 'ready' ? 'gold' : st === 'cancelled' ? 'plain' : 'info'}">${ORDER_STATUS[st]}</span></div>
     <ul style="margin:8px 0;padding-left:18px">${items}</ul>
     <div class="between small"><span class="${late ? 'bad-t' : 'muted'}">${o.due_on ? (late ? 'Due ' : 'Due ') + niceDate(o.due_on) : 'Ordered ' + ago(o.created_at)}</span><b>${money(o.total_cents)}</b></div>
     ${o.notes ? `<div class="small muted mt">${esc(o.notes)}</div>` : ''}
     ${o.preorder && st === 'new' ? '<div class="small muted mt">Waiting on the next batch. Not holding current stock.</div>' : ''}
-    ${st !== 'cancelled' ? `<div class="btns mt">
-      <button class="btn ${o.paid ? 'sec2' : 'dark'}" data-do="order-paid" data-id="${o.id}" data-paid="${o.paid ? '' : '1'}">${o.paid ? `Paid${o.pay_method ? ' · ' + esc(o.pay_method) : ''}` : 'Mark paid'}</button>
+    ${o.channel === 'rfk' && st === 'done' ? `<div class="small mt">${o.invoice_id ? `<span class="chip ${o.paid ? 'ok' : 'gold'}">${esc(o.invoice_no || 'Invoice')} · ${o.paid ? 'paid' : o.invoice_status === 'draft' ? 'not sent' : 'sent'}</span>` : '<span class="chip info">To invoice</span>'}</div>` : ''}
+    ${st !== 'cancelled' && !(o.channel === 'rfk' && st === 'done') ? `<div class="btns mt">
+      ${o.channel === 'rfk' ? '' : `<button class="btn ${o.paid ? 'sec2' : 'dark'}" data-do="order-paid" data-id="${o.id}" data-paid="${o.paid ? '' : '1'}">${o.paid ? `Paid${o.pay_method ? ' · ' + esc(o.pay_method) : ''}` : 'Mark paid'}</button>`}
       ${next ? `<button class="btn" data-do="order-step" data-id="${o.id}" data-to="${next[0]}">${next[1]}</button>` : ''}</div>
       <div class="row" style="justify-content:flex-end;gap:14px;margin-top:4px">
         ${st === 'new' ? `<button class="btn quiet sm" data-do="order-edit" data-id="${o.id}">Edit</button>` : `<button class="btn quiet sm" data-do="order-step" data-id="${o.id}" data-to="new">Back to new</button>`}
@@ -2323,23 +2331,25 @@ function directCard(o) {
 }
 const skuLabelClient = sku => state.data.products.find(p => p.sku === sku)?.label || sku;
 
-function sheetOrder(existing) {
+function sheetOrder(existing, opts = {}) {
   const d = state.data, v = state.direct;
-  const o = existing || { channel: 'text', items: [], paid: false };
+  const P = opts.partner || existing?.channel === 'rfk' ? state.partner?.partner : null;
+  const o = existing || { channel: P ? 'rfk' : 'text', items: [], paid: false, customer_id: P?.customerId };
   const qtyOf = sku => o.items.find(i => i.sku === sku)?.qty || 0;
-  const priceOf = sku => (o.items.find(i => i.sku === sku)?.unit_cents ?? d.products.find(p => p.sku === sku).price) / 100;
-  openSheet(existing ? 'Edit order' : 'New order', `
+  const priceOf = sku => (o.items.find(i => i.sku === sku)?.unit_cents ?? (P ? P.prices[sku.split('-')[1]] : null) ?? d.products.find(p => p.sku === sku).price) / 100;
+  openSheet(existing ? 'Edit order' : P ? `${esc(P.name)} order` : 'New order', `
+    ${P ? `<input type="hidden" data-cust value="${P.customerId}"><div class="note" style="margin-bottom:6px">Priced at your ${esc(P.name)} prices. It goes on the next invoice once it’s delivered.</div>` : `
     <label class="f">Customer</label>
     <select class="in" data-cust><option value="">New customer…</option>${(v?.customers || []).map(c => `<option value="${c.id}" ${c.id === o.customer_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
     <div data-newcust class="${o.customer_id ? 'hide' : ''}"><div class="grid2"><div><label class="f">Name</label><input class="in" data-nc-name placeholder="Queenstown Gym"></div><div><label class="f">Phone</label><input class="in" data-nc-phone inputmode="tel" placeholder="021 …"></div></div>
       <label class="check"><input type="checkbox" data-nc-ws><span>Wholesale customer</span></label></div>
-    <label class="f">How they ordered</label>${choiceHtml('chan', CHANNELS, o.channel)}
+    <label class="f">How they ordered</label>${choiceHtml('chan', CHANNELS, o.channel)}`}
     <label class="f">Bags <span class="lim">price per bag</span></label>
     ${d.products.filter(p => !p.hidden || qtyOf(p.sku)).map(p => `<div class="packrow" style="grid-template-columns:1fr 120px 84px"><div><b>${esc(p.label)}</b><div class="small muted">${Math.max(0, p.onHand - (p.reserved || 0))} available</div></div>${stepper('q-' + p.sku, qtyOf(p.sku))}<input class="in" data-price="${p.sku}" inputmode="decimal" value="${priceOf(p.sku).toFixed(2)}" style="text-align:center;padding:6px"></div>`).join('')}
     <div class="info-row"><span class="muted">Total</span><b data-total>$0.00</b></div>
     <label class="check"><input type="checkbox" data-pre ${o.preorder ? 'checked' : ''}><span>Pre-order: waiting on the next batch (doesn’t hold current stock)</span></label>
     <label class="f">Due (optional)</label><input class="in" type="date" data-due value="${o.due_on || ''}">
-    <label class="check"><input type="checkbox" data-paid ${o.paid ? 'checked' : ''}><span>Already paid</span></label>
+    <label class="check ${P ? 'hide' : ''}"><input type="checkbox" data-paid ${o.paid ? 'checked' : ''}><span>Already paid</span></label>
     <div data-paybox class="${o.paid ? '' : 'hide'}">${choiceHtml('pay', [['Cash', 'Cash'], ['Bank transfer', 'Bank transfer'], ['Card', 'Card'], ['Honesty box', 'Honesty box']], o.pay_method || 'Cash')}</div>
     <label class="f">Notes</label><input class="in" data-notes value="${esc(o.notes || '')}" placeholder="Drop at the front desk Friday">
     <div class="err"></div>
@@ -2348,15 +2358,15 @@ function sheetOrder(existing) {
     const upd = () => {
       if (!$('[data-total]', root)) return;   // sheet already closed
       $('[data-total]', root).textContent = money(read().reduce((a, i) => a + i.qty * i.unit_cents, 0));
-      $('[data-newcust]', root).classList.toggle('hide', !!$('[data-cust]', root).value);
+      $('[data-newcust]', root)?.classList.toggle('hide', !!$('[data-cust]', root).value);
       $('[data-paybox]', root).classList.toggle('hide', !$('[data-paid]', root).checked);
     };
     root.addEventListener('input', upd); root.addEventListener('change', upd); root.addEventListener('click', () => setTimeout(upd)); upd();
     // Wholesale customer → suggest wholesale channel
-    $('[data-cust]', root).addEventListener('change', e => { const c = v?.customers.find(x => x.id === +e.target.value); if (c?.kind === 'wholesale') $$('.choices[data-name="chan"] button', root).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === 'wholesale')); });
+    if (!P) $('[data-cust]', root).addEventListener('change', e => { const c = v?.customers.find(x => x.id === +e.target.value); if (c?.kind === 'wholesale') $$('.choices[data-name="chan"] button', root).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === 'wholesale')); });
     $('[data-save]', root).onclick = e => {
       const cust = $('[data-cust]', root).value;
-      const body = { action: 'order-save', id: existing?.id, customerId: cust ? +cust : null, channel: pick(root, 'chan'), items: read(),
+      const body = { action: 'order-save', id: existing?.id, customerId: cust ? +cust : null, channel: P ? 'rfk' : pick(root, 'chan'), items: read(),
         preorder: $('[data-pre]', root).checked, dueOn: $('[data-due]', root).value, paid: $('[data-paid]', root).checked,
         payMethod: $('[data-paid]', root).checked ? pick(root, 'pay') : null, notes: $('[data-notes]', root).value };
       if (!cust) {
@@ -2364,7 +2374,7 @@ function sheetOrder(existing) {
         if (!name) { $('.err', root).textContent = 'Pick a customer or type a name.'; return; }
         body.newCustomer = { name, phone: $('[data-nc-phone]', root).value, kind: $('[data-nc-ws]', root).checked ? 'wholesale' : 'retail' };
       }
-      act(body, { btn: e.target, errEl: $('.err', root) }).then(r => r && loadTrade('direct'));
+      act(body, { btn: e.target, errEl: $('.err', root) }).then(r => r && (P ? loadTrade('partner') : loadTrade('direct')));
     };
   });
 }
@@ -2382,6 +2392,327 @@ function sheetCustomer(c) {
     ${orders.length ? `<label class="f">Orders</label><div class="card flush list mb0">${orders.map(o => `<div class="it"><span class="main"><span class="t">${esc(o.label)}</span><span class="d">${ago(o.created_at)} · ${ORDER_STATUS[o.status]}${o.paid ? ' · paid' : ' · not paid'}</span></span><b>${money(o.total_cents)}</b></div>`).join('')}</div>` : ''}`, root => {
     $('[data-save]', root).onclick = e => act({ action: 'customer-save', id: c.id, name: $('[data-n]', root).value, phone: $('[data-p]', root).value, email: $('[data-e]', root).value,
       kind: $('[data-w]', root).checked ? 'wholesale' : 'retail', notes: $('[data-no]', root).value }, { btn: e.target, errEl: $('.err', root) }).then(r => r && loadTrade('direct'));
+  });
+}
+
+/* ---------------- shared ---------------- */
+const findOrder = id => state.direct?.orders.find(o => o.id === id) || state.partner?.orders?.find(o => o.id === id);
+function reloadTrade() {
+  const jobs = [];
+  if (state.direct) jobs.push(loadTrade('direct'));
+  if (state.partner) jobs.push(loadTrade('partner'));
+  if (!jobs.length) jobs.push(loadTrade('direct'));
+  return Promise.all(jobs);
+}
+/* An order card in a sheet, so it can be moved along from the overview. */
+function sheetOrderCard(id) {
+  const o = findOrder(id); if (!o) return;
+  openSheet(o.channel === 'rfk' ? partnerName() : (o.name || 'Order'), directCard(o));
+}
+const chDot = k => `<i class="chdot" style="background:${CH[k][1]}"></i>`;
+
+/* ---------------- Overview board ---------------- */
+function boardItems() {
+  const out = [];
+  for (const o of state.orders || []) {
+    out.push({ ch: 'online', key: 'w' + o.id, name: o.name || o.email || 'Website order', what: o.items.map(i => `${i.qty} × ${i.desc.replace(/^Blair['’]s Biltong — /, '')}`).join(', '),
+      cents: o.total, stage: o.shippedAt ? 'done' : 'pack', at: new Date(o.created * 1000).toISOString(), doneAt: o.shippedAt, tap: `data-do="web-open" data-sid="${esc(o.id)}"`,
+      bags: o.items.reduce((a, i) => a + i.qty, 0), sub: o.shippedAt ? 'Shipped' : 'Paid · to post' });
+  }
+  for (const o of [...(state.direct?.orders || []), ...(state.partner?.orders || [])]) {
+    if (o.status === 'cancelled') continue;
+    const rfk = o.channel === 'rfk';
+    let stage = o.status === 'new' ? (o.preorder ? 'pre' : 'pack') : o.status === 'ready' ? 'packed' : !o.paid ? 'money' : 'done';
+    const sub = stage === 'money' ? (rfk ? (o.invoice_id ? `On ${o.invoice_no || 'invoice'}` : 'To invoice') : 'Not paid')
+      : stage === 'pre' ? 'Pre-order' : stage === 'packed' ? 'Packed' : stage === 'done' ? 'Paid' : o.due_on ? 'Due ' + shortDate(o.due_on) : 'New';
+    out.push({ ch: chOf(o), key: 'd' + o.id, name: rfk ? partnerName() : (o.name || 'Order'), what: o.label || o.items.map(i => `${i.qty} × ${skuLabelClient(i.sku)}`).join(', '),
+      cents: o.total_cents, stage, at: o.created_at, doneAt: o.paid_at || o.done_at, due: o.due_on, tap: `data-do="order-open" data-id="${o.id}"`,
+      bags: o.items.reduce((a, i) => a + i.qty, 0), sub, late: o.due_on && ['pack', 'packed'].includes(stage) && o.due_on <= state.data.today });
+  }
+  return out;
+}
+function boardCard(x) {
+  return `<button class="oc" ${x.tap} style="--c:${CH[x.ch][1]}"><span class="oc-main"><span class="oc-t">${esc(x.name)}</span><span class="oc-d">${esc(x.what)}</span></span>
+    <span class="oc-end"><b>${money0(x.cents)}</b><span class="${x.late ? 'bad-t' : ''}">${esc(x.sub)}</span></span></button>`;
+}
+function viewBoard() {
+  if (!state.data) return viewWebsite();
+  if (!state.direct) loadTrade('direct');
+  if (!state.partner && state.data.trade?.partner?.setUp) loadTrade('partner');
+  if (!state.orders || !state.direct) return '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+  const d = state.data, items = boardItems();
+  const weekStart = d.numbers.thisWeek?.start || d.today;
+  const lane = k => items.filter(x => x.stage === k).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : new Date(a.at) - new Date(b.at));
+  const pack = lane('pack'), pre = lane('pre'), packed = lane('packed'), moneyL = lane('money');
+  const doneWeek = items.filter(x => x.stage === 'done' && x.doneAt && x.doneAt.slice(0, 10) >= weekStart);
+  let h = weekCard();
+
+  // The flow: where every order is right now.
+  const stage = (label, list, val, tone) => {
+    const by = Object.keys(CH).map(k => [k, list.filter(x => x.ch === k).length]).filter(([, n]) => n);
+    return `<div class="flow-s ${tone || ''}"><span class="k">${label}</span><span class="v">${val}</span>
+      <span class="flow-bar">${by.map(([k, n]) => `<i style="flex:${n};background:${CH[k][1]}"></i>`).join('') || '<i style="flex:1;background:#e6dece"></i>'}</span></div>`;
+  };
+  const owed = moneyL.reduce((a, x) => a + x.cents, 0);
+  h += `<div class="flow">${stage('To pack', pack, pack.length, pack.some(x => x.late) ? 'warn' : '')}<span class="flow-a">›</span>${stage('Packed', packed, packed.length)}<span class="flow-a">›</span>${stage('Waiting on $', moneyL, money0(owed), owed ? 'gold' : '')}<span class="flow-a">›</span>${stage('Done this wk', doneWeek, doneWeek.length, 'ok')}</div>
+    <div class="legend" style="margin:6px 2px 0">${Object.keys(CH).map(k => `<span><i style="background:${CH[k][1]}"></i>${CH[k][0]}</span>`).join('')}</div>`;
+
+  h += `<div class="sec"><h2>To pack</h2><span class="small muted">${pack.length ? plural(pack.reduce((a, x) => a + x.bags, 0), 'bag') : ''}</span></div>`;
+  h += pack.length ? `<div class="card flush">${pack.map(boardCard).join('')}</div>` : '<div class="card empty">Nothing waiting to be packed.</div>';
+  if (packed.length) h += `<div class="sec"><h2>Packed, not out yet</h2></div><div class="card flush">${packed.map(boardCard).join('')}</div>`;
+  if (moneyL.length) h += `<div class="sec"><h2>Out the door, waiting on money</h2><span class="small muted">${money0(owed)}</span></div><div class="card flush">${moneyL.map(boardCard).join('')}</div>`;
+  if (pre.length) h += `<div class="sec"><h2>Pre-orders</h2><span class="small muted">waiting on a batch</span></div><div class="card flush">${pre.map(boardCard).join('')}</div>`;
+
+  h += demandCard();
+  h += `<div class="btns mt"><button class="btn sec2" data-do="order-new">${PLUS} Direct order</button>${d.trade?.partner?.setUp ? `<button class="btn sec2" data-do="rfk-order">${PLUS} RFK order</button>` : ''}</div>`;
+  if (doneWeek.length) h += `<details class="more"><summary>Done this week (${doneWeek.length})</summary><div class="card flush">${doneWeek.map(boardCard).join('')}</div></details>`;
+  return h;
+}
+
+/* This week's money, by channel. */
+function weekCard() {
+  const w = state.data.numbers.thisWeek; if (!w) return '';
+  const groups = { online: ['online'], direct: ['pickup', 'honesty'], wholesale: ['wholesale'], rfk: ['rfk'] };
+  const parts = Object.entries(groups).map(([k, rs]) => [k, rs.reduce((a, r) => a + (w.byReason[r]?.cents || 0), 0), rs.reduce((a, r) => a + (w.byReason[r]?.units || 0), 0)]).filter(([, c, u]) => c || u);
+  const total = parts.reduce((a, [, c]) => a + c, 0);
+  return `<div class="card week"><div class="between"><span class="muted small">This week so far · from ${shortDate(w.start)}</span><span class="small muted">${plural(w.units, 'bag')}</span></div>
+    <div class="week-v">${money0(w.cents)}</div>
+    <div class="stack tall">${parts.length ? parts.map(([k, c, u]) => `<i style="width:${total ? c / total * 100 : 100 / parts.length}%;background:${CH[k][1]}"></i>`).join('') : ''}</div>
+    <div class="legend">${parts.length ? parts.map(([k, c, u]) => `<span><i style="background:${CH[k][1]}"></i>${CH[k][0]}<b>${money0(c)}</b><span class="faint">· ${u}</span></span>`).join('') : '<span>No sales yet this week.</span>'}</div></div>`;
+}
+
+/* Bags promised against bags on the shelf, per size, so a shortfall shows before it happens. */
+function demandCard() {
+  const d = state.data;
+  const rows = d.products.filter(p => !p.hidden || p.reserved || p.preordered).map(p => ({ p, need: (p.reserved || 0) + (p.preordered || 0), have: Math.max(0, p.onHand) }))
+    .filter(r => r.need || r.have);
+  if (!rows.length) return '';
+  const top = Math.max(1, ...rows.map(r => Math.max(r.need, r.have)));
+  const inProg = d.batches.filter(b => ['marinating', 'drying', 'ready'].includes(b.status));
+  const ay = d.numbers.avgYield;
+  return `<div class="sec"><h2>Bags promised vs on the shelf</h2></div><div class="card">${rows.map(({ p, need, have }) => {
+    const short = need - have;
+    return `<div class="dem"><div class="between small"><b>${esc(p.label)}</b><span class="${short > 0 ? 'bad-t' : 'muted'}">${short > 0 ? `Short ${short}` : need ? `${have - need} spare` : `${have} on hand`}</span></div>
+      <div class="dem-b"><i class="have" style="width:${have / top * 100}%"></i><i class="need ${short > 0 ? 'over' : ''}" style="width:${need / top * 100}%"></i></div>
+      <div class="tiny faint">${need ? `${need} promised${p.preordered ? ` (${p.preordered} pre-order)` : ''} · ` : ''}${have} on the shelf</div></div>`;
+  }).join('')}
+    <div class="legend"><span><i style="background:#dcc497"></i>On the shelf</span><span><i style="background:var(--ink)"></i>Promised to open orders</span></div>
+    ${inProg.length ? `<p class="hint">Coming: ${inProg.map(b => `${esc(b.code)} (${STATUS[b.status].toLowerCase()}${ay ? `, about ${Math.round(b.raw_kg * ay / 100) * 100 >= 1000 ? n1(b.raw_kg * ay / 1000) + ' kg' : Math.round(b.raw_kg * ay) + ' g'} bagged` : ''})`).join(', ')}.</p>` : ''}</div>`;
+}
+
+/* ---------------- RFK (partner) ---------------- */
+function viewPartner() {
+  if (!state.data) return '<div class="card empty">Connect the database first.</div>';
+  const v = state.partner;
+  if (!v) { loadTrade('partner'); return '<div class="skel"></div><div class="skel"></div>'; }
+  if (!v.setUp) return `<div class="card"><h3 class="ctitle">Real Food Kitchen as a partner</h3>
+    <p class="muted small" style="margin:6px 0 12px">Track the bags RFK takes in their own place, separate from your other orders. Log each RFK order, and once a week make one invoice for everything delivered. Paying the invoice marks the orders paid, and Numbers shows RFK as its own channel.</p>
+    <button class="btn full" data-do="partner-setup">Set up Real Food Kitchen</button>
+    <button class="btn sec2 full mt" data-do="rfk-price">Work out what to charge them</button></div>`;
+  const P = v.partner, ti = v.toInvoice;
+  const sent = v.invoices.filter(i => i.status === 'sent'), drafts = v.invoices.filter(i => i.status === 'draft');
+  const owed = sent.reduce((a, i) => a + i.total_cents, 0);
+  const overdue = sent.some(i => i.due_on && i.due_on < v.today);
+  const open = v.orders.filter(o => ['new', 'ready'].includes(o.status));
+  let h = `<div class="grid2">
+    <button class="stat" data-do="${ti.orders ? 'invoice-new' : 'rfk-order'}"><span class="k">To invoice</span><span class="v">${money0(ti.cents)}</span><span class="s">${ti.orders ? `${plural(ti.bags, 'bag')} · since ${shortDate(ti.from)}` : 'All invoiced'}</span></button>
+    <div class="stat"><span class="k">${P.name === 'Real Food Kitchen' ? 'RFK' : esc(P.name)} owes you</span><span class="v ${overdue ? 'bad-t' : owed ? 'warn-t' : ''}">${money0(owed)}</span><span class="s">${sent.length ? `${plural(sent.length, 'invoice')}${overdue ? ' · overdue' : sent[0].due_on ? ' · due ' + shortDate(sent.map(i => i.due_on).sort()[0]) : ''}` : 'Nothing outstanding'}</span></div></div>
+    <div class="btns mt"><button class="btn" data-do="rfk-order">${PLUS} RFK order</button><button class="btn sec2" data-do="invoice-new" ${ti.orders ? '' : 'disabled'}>Make invoice</button></div>`;
+
+  // Ten weeks of bags and dollars, coloured by how far through invoicing they are.
+  const wk = v.weeks, topC = Math.max(1, ...wk.map(w => w.cents));
+  h += `<div class="sec"><h2>Week by week</h2><span class="small muted">${v.last4.bags ? `~${n1(v.last4.perWeek)} bags a week lately` : ''}</span></div>
+  <div class="card"><div class="wkchart">${wk.map(w => `<div class="wk"><span class="wk-n">${w.bags || ''}</span><div class="wk-b" title="${money(w.cents)}">
+      <i style="height:${w.paid / topC * 100}%;background:var(--ok)"></i><i style="height:${w.invoiced / topC * 100}%;background:var(--gold)"></i><i style="height:${w.open / topC * 100}%;background:#cfdcc9"></i></div>
+      <span class="wk-d">${D(w.start).getDate()}/${D(w.start).getMonth() + 1}</span></div>`).join('')}</div>
+    <div class="legend"><span><i style="background:var(--ok)"></i>Paid</span><span><i style="background:var(--gold)"></i>Invoiced</span><span><i style="background:#cfdcc9"></i>To invoice</span><span class="faint">Numbers = bags, weeks start Monday</span></div></div>`;
+
+  if (open.length) h += `<div class="sec"><h2>Open orders</h2></div>` + open.map(directCard).join('');
+  const toInv = v.orders.filter(o => o.status === 'done' && !o.invoice_id);
+  if (toInv.length) h += `<div class="sec"><h2>Delivered, to invoice</h2><span class="small muted">${money(ti.cents)}</span></div><div class="card flush list">${toInv.map(o =>
+    `<button class="it" data-do="order-open" data-id="${o.id}"><span class="main"><span class="t">${esc(o.label)}</span><span class="d">Delivered ${shortDate(o.done_day)}</span></span><b>${money(o.total_cents)}</b>${CHEV}</button>`).join('')}</div>`;
+
+  h += `<div class="sec"><h2>Invoices</h2></div>` + (v.invoices.length ? `<div class="card flush list">${v.invoices.map(i => {
+    const late = i.status === 'sent' && i.due_on && i.due_on < v.today;
+    const chip = { draft: '<span class="chip info">Not sent</span>', sent: `<span class="chip ${late ? 'bad' : 'gold'}">${late ? 'Overdue' : 'Sent'}</span>`, paid: '<span class="chip ok">Paid</span>', void: '<span class="chip plain">Void</span>' }[i.status];
+    return `<button class="it" data-do="invoice" data-id="${i.id}"><span class="main"><span class="t">${esc(i.number)} · ${money(i.total_cents)}</span><span class="d">${shortDate(i.period_from)}${i.period_to !== i.period_from ? '–' + shortDate(i.period_to) : ''} · ${plural(i.lines.reduce((a, l) => a + l.qty, 0), 'bag')}${i.status === 'sent' && i.due_on ? ' · due ' + shortDate(i.due_on) : ''}</span></span>${chip}${CHEV}</button>`;
+  }).join('')}</div>` : '<div class="card empty">Invoices you make show here.</div>');
+  if (drafts.length) h += `<p class="hint" style="margin:6px 4px">${plural(drafts.length, 'invoice')} made but not marked sent yet.</p>`;
+
+  // What you charge them, and what each bag leaves you.
+  const m = state.data.numbers.margin, sizes = Object.keys(P.prices).map(Number).sort((a, b) => a - b);
+  h += `<div class="sec"><h2>Your ${P.name === 'Real Food Kitchen' ? 'RFK' : esc(P.name)} prices</h2><button class="link" data-do="rfk-price">Work it out ›</button></div><div class="card">`;
+  h += sizes.length ? sizes.map(g => {
+    const shop = state.data.products.find(p => p.grams === g)?.price, cost = m?.sizes?.find(s => s.grams === g);
+    const price = P.prices[g];
+    return cost ? rfkBar({ label: `${g} g`, price, shop, cost: cost.cash, labour: cost.labour, withTime: !!state.data.numbers.costing?.labourCents })
+      : `<div class="between" style="padding:6px 0"><b>${g} g</b><span>${money(price)} <span class="muted small">· shop ${money(shop)}</span></span></div>`;
+  }).join('') + (m?.sizes ? rfkKey() : '<p class="hint">Enter your costs in Numbers to see what each bag leaves you.</p>')
+    : `<p class="muted small" style="margin:0">No prices set yet. Work out a price, or set them in the account details.</p>`;
+  h += `</div><button class="btn quiet full" data-do="partner-setup">Account and invoice details</button>`;
+  return h;
+}
+
+/* A bag sold through RFK: shop price split into what it costs you, your time, what you keep, and RFK's cut. */
+PART.rfk = ['RFK keeps', '#6f8fa6'];
+function rfkBar({ label, price, shop, cost, labour = 0, withTime = true }) {
+  const keep = price - cost - (withTime ? labour : 0), theirs = Math.max(0, shop - price);
+  const parts = [['meat', Math.min(cost, price)], ...(withTime ? [['labour', Math.max(0, Math.min(labour, price - cost))]] : []), [keep >= 0 ? 'profit' : 'loss', Math.abs(keep)], ['rfk', theirs]];
+  return `<div class="bagm"><div class="between"><span><b>${esc(label)}</b> <span class="muted small">you charge ${money(price)}</span></span><span class="muted small">shop ${money(shop)}</span></div>
+    ${stackBar(parts, Math.max(shop, price + (keep < 0 ? -keep : 0)), 'tall')}
+    <div class="between small mt1"><span class="${keep < 0 ? 'bad-t' : 'ok-t'}"><b>You keep ${money(keep)}</b></span><span style="color:#4f6f86"><b>RFK keeps ${money(theirs)}</b> if sold at shop price</span></div></div>`;
+}
+const rfkKey = () => `<div class="legend">${[['meat', 'To make'], ['labour', 'Your time'], ['profit', 'You keep'], ['rfk', 'RFK keeps']].map(([k, l]) => `<span><i style="background:${swatch(k)}"></i>${l}</span>`).join('')}</div>`;
+
+function sheetPartner() {
+  const P = state.partner?.partner || { name: 'Real Food Kitchen', contact: 'Chris', address: '793 Malaghans Road, Queenstown', prices: {}, terms: 7, gst: false };
+  const sizes = state.data.sizes || [{ grams: 50 }, { grams: 100 }, { grams: 200 }];
+  openSheet(P.customerId ? 'Account and invoice details' : 'Set up Real Food Kitchen', `
+    <label class="f">Business name</label><input class="in" data-f="name" value="${esc(P.name || '')}">
+    <div class="grid2"><div><label class="f">Contact</label><input class="in" data-f="contact" value="${esc(P.contact || '')}"></div><div><label class="f">Email for invoices</label><input class="in" data-f="email" inputmode="email" value="${esc(P.email || '')}"></div></div>
+    <label class="f">Address on the invoice</label><input class="in" data-f="address" value="${esc(P.address || '')}">
+    <label class="f">What you charge them a bag <span class="lim">any flavour</span></label>
+    <div class="grid3">${sizes.map(s => `<div><span class="small muted">${s.grams} g</span><input class="in" data-price="${s.grams}" inputmode="decimal" placeholder="$" value="${P.prices[s.grams] != null ? (P.prices[s.grams] / 100).toFixed(2) : ''}"></div>`).join('')}</div>
+    <p class="hint">Not sure yet? Leave them blank and use “Work out what to charge them”. You can change prices any time; orders already made keep their price.</p>
+    <label class="f">Days to pay</label><input class="in" data-f="terms" inputmode="numeric" value="${P.terms ?? 7}" style="max-width:110px">
+    <label class="f">How to pay you <span class="lim">shown on the invoice</span></label><textarea class="in" data-f="payDetails" placeholder="Bank transfer to [your account]. Please use the invoice number as the reference.">${esc(P.payDetails || '')}</textarea>
+    <label class="check"><input type="checkbox" data-gst ${P.gst ? 'checked' : ''}><span>I’m GST registered (prices above are before GST; 15% is added)</span></label>
+    <div data-gstbox class="${P.gst ? '' : 'hide'}"><label class="f">GST number</label><input class="in" data-f="gstNo" value="${esc(P.gstNo || '')}"></div>
+    <div class="err"></div><button class="btn full mt" data-save>${P.customerId ? 'Save' : 'Set up'}</button>`, root => {
+    $('[data-gst]', root).onchange = e => $('[data-gstbox]', root).classList.toggle('hide', !e.target.checked);
+    $('[data-save]', root).onclick = e => act({ action: 'partner-save', gst: $('[data-gst]', root).checked,
+      prices: Object.fromEntries($$('[data-price]', root).map(i => [i.dataset.price, i.value.trim()])),
+      ...Object.fromEntries($$('[data-f]', root).map(i => [i.dataset.f, i.value])) }, { btn: e.target, errEl: $('.err', root) })
+      .then(r => r && Promise.all([loadTrade('partner'), refreshBoss()]));
+  });
+}
+
+function sheetMakeInvoice() {
+  const v = state.partner, ti = v.toInvoice;
+  const orders = v.orders.filter(o => o.status === 'done' && !o.invoice_id);
+  const lines = {};
+  for (const o of orders) for (const i of o.items) { const k = i.sku + '@' + i.unit_cents; (lines[k] ||= { sku: i.sku, qty: 0, unit: i.unit_cents }).qty += i.qty; }
+  const gst = v.partner.gst ? Math.round(ti.cents * 0.15) : 0;
+  openSheet('Make an invoice', `
+    <p class="muted small" style="margin:0 0 10px">Everything delivered to ${esc(v.partner.name)} and not invoiced yet goes on one invoice.</p>
+    <div class="card flush list mb0">${Object.values(lines).map(l => `<div class="it"><span class="main"><span class="t">${l.qty} × ${esc(skuLabelClient(l.sku))}</span><span class="d">${money(l.unit)} each</span></span><b>${money(l.qty * l.unit)}</b></div>`).join('')}</div>
+    ${gst ? `<div class="info-row"><span class="muted">GST 15%</span><b>${money(gst)}</b></div>` : ''}
+    <div class="info-row"><span class="muted">Total · ${orders.length} deliver${orders.length === 1 ? 'y' : 'ies'}</span><b style="font-size:20px">${money(ti.cents + gst)}</b></div>
+    <label class="f">Note on the invoice (optional)</label><input class="in" data-notes placeholder="Thanks Chris!">
+    <div class="err"></div><button class="btn full mt" data-go>Make invoice</button>`, root => {
+    $('[data-go]', root).onclick = async e => {
+      const r = await act({ action: 'invoice-make', notes: $('[data-notes]', root).value }, { btn: e.target, errEl: $('.err', root) });
+      if (r) { await loadTrade('partner'); refreshBoss(); setTimeout(() => sheetInvoice(r.id), 280); }
+    };
+  });
+}
+
+function sheetInvoice(id) {
+  const v = state.partner, i = v.invoices.find(x => x.id === id); if (!i) return;
+  const orders = v.orders.filter(o => o.invoice_id === id);
+  const st = { draft: 'Not sent yet', sent: 'Sent' + (i.sent_at ? ' ' + ago(i.sent_at) : ''), paid: 'Paid ' + (i.paid_at ? ago(i.paid_at) : ''), void: 'Void' }[i.status];
+  openSheet(i.number, `
+    <div class="between"><span class="chip ${i.status === 'paid' ? 'ok' : i.status === 'sent' ? 'gold' : i.status === 'void' ? 'plain' : 'info'}">${esc(st)}</span><span class="small muted">${shortDate(i.period_from)}${i.period_to !== i.period_from ? ' – ' + shortDate(i.period_to) : ''}${i.due_on && i.status !== 'paid' ? ' · due ' + shortDate(i.due_on) : ''}</span></div>
+    <div class="card flush list mt">${i.lines.map(l => `<div class="it"><span class="main"><span class="t">${l.qty} × ${esc(l.label)}</span><span class="d">${money(l.unit_cents)} each</span></span><b>${money(l.cents)}</b></div>`).join('')}
+      ${i.gst_cents ? `<div class="it"><span class="main"><span class="t">GST 15%</span></span><b>${money(i.gst_cents)}</b></div>` : ''}
+      <div class="it"><span class="main"><span class="t"><b>Total</b></span></span><b style="font-size:19px">${money(i.total_cents)}</b></div></div>
+    ${orders.length ? `<p class="hint">Covers ${orders.map(o => `${shortDate(o.done_day)} (${o.bags} bags)`).join(', ')}.</p>` : ''}
+    <button class="btn full" data-do="invoice-open" data-id="${i.id}">Open invoice to print or save as PDF</button>
+    <p class="hint">Save it as a PDF from the Share button, then email it to ${esc(v.partner.contact || v.partner.name)}${v.partner.email ? ` at ${esc(v.partner.email)}` : ''}.</p>
+    <div class="btns mt">
+      ${i.status === 'draft' ? `<button class="btn sec2" data-do="invoice-step" data-id="${i.id}" data-to="sent">Mark sent</button>` : ''}
+      ${['draft', 'sent'].includes(i.status) ? `<button class="btn" data-do="invoice-step" data-id="${i.id}" data-to="paid">Mark paid</button>` : ''}
+      ${i.status === 'paid' ? `<button class="btn sec2" data-do="invoice-step" data-id="${i.id}" data-to="unpaid">Mark not paid</button>` : ''}</div>
+    ${['draft', 'sent'].includes(i.status) ? `<button class="btn quiet sm" data-do="invoice-step" data-id="${i.id}" data-to="void" style="color:var(--bad);padding:0;margin-top:6px">Void this invoice</button><p class="hint" style="margin-top:0">Voiding puts its orders back on the “to invoice” list.</p>` : ''}`);
+}
+async function openInvoice(id, btn) {
+  const w = window.open('', '_blank');
+  btn.disabled = true;
+  const r = await post({ action: 'invoice-link', id });
+  btn.disabled = false;
+  if (!r.ok) { if (w) w.close(); toast(r.data.error || 'Couldn’t open it', true); return; }
+  if (w) w.location = r.data.url; else location.href = r.data.url;
+}
+
+/* ---------------- What to charge RFK ----------------
+   Three ways to land on a number, all against your real cost per bag:
+   - Discount: a set % off the shop price (how most stockists are priced).
+   - Cost plus: your cost per bag plus a markup.
+   - Profit split: RFK sells at shop price; the profit after your costs is split. */
+function sheetRfkPrice() {
+  const d = state.data, m = d.numbers.margin, cfg = d.numbers.costing || {}, v = state.partner;
+  const P = v?.partner || {};
+  const plan = { method: 'disc', disc: 35, markup: 60, split: 60, bags: Math.max(5, Math.round(v?.last4?.perWeek || 20)), kitchen: '', withTime: !!cfg.labourCents, ...(P.plan || {}) };
+  const sizes = (m?.sizes || d.products.filter(p => p.flavour === 'original').map(p => ({ grams: p.grams, price: p.price }))).map(s => ({ ...s, shop: d.products.find(p => p.grams === s.grams)?.price ?? s.price }));
+  const hasCost = !!m?.sizes;
+  if (!hasCost && plan.method !== 'disc') plan.method = 'disc';
+  const mix = (() => { const by = v?.last4?.bySku || {}, n = {}; for (const [sku, q] of Object.entries(by)) { const g = +sku.split('-')[1]; n[g] = (n[g] || 0) + q; } const t = Object.values(n).reduce((a, x) => a + x, 0); return t ? Object.fromEntries(Object.entries(n).map(([g, q]) => [g, q / t])) : { 100: 1 }; })();
+  const r10 = c => Math.round(c / 10) * 10;
+  openSheet('What to charge RFK', `
+    <p class="muted small" style="margin:0 0 4px">Try a way of pricing and see what each bag leaves you and what RFK makes selling it at your shop price.</p>
+    <label class="f">How to price it</label>${choiceHtml('method', [['disc', 'Off shop price'], ...(hasCost ? [['markup', 'Cost plus'], ['split', 'Split profit']] : [])], plan.method)}
+    <div class="slide"><input type="range" data-range min="0" max="100" step="1"><b data-rlabel></b></div>
+    <p class="hint" data-mhint></p>
+    ${cfg.labourCents ? `<button class="tog ${plan.withTime ? 'on' : ''}" data-tt><span></span>Count my time as a cost</button>` : ''}
+    <div class="card mt" data-out></div>
+    <div class="grid2"><div><label class="f">Bags a week to RFK</label><input class="in" data-bags inputmode="numeric" value="${plan.bags}"></div>
+      <div><label class="f">Kitchen, power, salt <span class="lim">$/wk</span></label><input class="in" data-kitchen inputmode="decimal" placeholder="optional" value="${esc(plan.kitchen)}"></div></div>
+    <div class="card mt" data-week></div>
+    <details class="more"><summary>How to land on a fair number</summary><div class="card small">
+      <p style="margin-top:0"><b>Start with your floor.</b> The price can’t go below what a bag costs you to make, plus your time if you count it. ${hasCost ? 'The green part of each bar is what you keep above that.' : 'Enter your costs in Numbers to see it.'}</p>
+      <p><b>Compare with the website.</b> An RFK bag has no Stripe fee, no postage and no packing a parcel, so you can charge less than shop price and still keep about the same as a website sale.</p>
+      <p><b>Leave RFK a reason to sell it.</b> Shops usually want 30 to 40% of the shelf price. If RFK sells to its subscribers at your shop price, the blue part is what they make.</p>
+      <p style="margin-bottom:0"><b>Count what RFK gives you.</b> Free use of the kitchen, power and salt is worth real money. Put a weekly figure in to see both sides of the deal together.</p></div></details>
+    <div class="err"></div>
+    ${v?.setUp ? `<button class="btn full mt" data-use>Use these as my RFK prices</button>` : `<p class="hint">Set up RFK on the RFK tab to save these as your prices.</p>`}`, root => {
+    const R = { disc: [10, 60, '% off shop price', 'Most stockists pay 30 to 40% off the shelf price.'], markup: [0, 200, '% on top of your cost', 'Cost per bag, plus this much on top.'], split: [30, 90, '% of the profit to you', 'RFK sells at shop price; you take this share of what’s left after your costs.'] };
+    const priceFor = s => {
+      const cost = (s.cash || 0) + (plan.withTime ? (s.labour || 0) : 0);
+      if (plan.method === 'markup') return r10(cost * (1 + plan.markup / 100));
+      if (plan.method === 'split') return r10(cost + (s.shop - cost) * plan.split / 100);
+      return r10(s.shop * (1 - plan.disc / 100));
+    };
+    const draw = () => {
+      if (!$('[data-out]', root)) return;
+      const [lo, hi, unit, hint] = R[plan.method], rg = $('[data-range]', root);
+      rg.min = lo; rg.max = hi; rg.value = plan[plan.method];
+      $('[data-rlabel]', root).textContent = plan[plan.method] + unit.split(' ')[0];
+      $('[data-mhint]', root).textContent = `${plan[plan.method]}${unit}. ${hint}`;
+      $('[data-out]', root).innerHTML = sizes.map(s => {
+        const price = priceFor(s);
+        if (!hasCost) return `<div class="between" style="padding:7px 0"><b>${s.grams} g</b><span><b>${money(price)}</b> <span class="muted small">· RFK keeps ${money(s.shop - price)}</span></span></div>`;
+        const web = s.online - (plan.withTime ? s.labour : 0), keep = price - s.cash - (plan.withTime ? s.labour : 0);
+        return rfkBar({ label: `${s.grams} g`, price, shop: s.shop, cost: s.cash, labour: s.labour, withTime: plan.withTime })
+          + `<div class="tiny faint" style="margin:-4px 0 10px">Same bag on the website leaves you ${money(web)} after Stripe and postage · ${keep >= web ? '<span class="ok-t">RFK is as good or better</span>' : `RFK is ${money(web - keep)} less a bag`}</div>`;
+      }).join('') + (hasCost ? rfkKey() : '<p class="hint">Enter your costs in Numbers to see what you keep and compare other ways of pricing.</p>');
+      // A week at this rate, using the size mix RFK has actually taken lately.
+      const bags = Math.max(0, parseInt($('[data-bags]', root).value, 10) || 0), kitchen = Math.round((parseFloat(($('[data-kitchen]', root).value || '').replace(/[$,]/g, '')) || 0) * 100);
+      let inv = 0, you = 0, them = 0, web = 0;
+      for (const s of sizes) {
+        const n = bags * (mix[s.grams] || 0); if (!n) continue;
+        const price = priceFor(s);
+        inv += n * price; them += n * (s.shop - price);
+        if (hasCost) { you += n * (price - s.cash - (plan.withTime ? s.labour : 0)); web += n * (s.online - (plan.withTime ? s.labour : 0)); }
+      }
+      $('[data-week]', root).innerHTML = `<div class="small muted">A week at ${plural(bags, 'bag')}${Object.keys(mix).length > 1 || !mix[100] ? ', in the sizes RFK has been taking' : ' of 100 g'}</div>
+        <div class="grid2 mt1"><div class="stat mstat"><span class="k">You invoice RFK</span><span class="v">${money0(inv)}</span><span class="s">${money0(inv * 52 / 12)} a month</span></div>
+        ${hasCost ? `<div class="stat mstat"><span class="k">You keep</span><span class="v ${you < 0 ? 'bad-t' : ''}">${money0(you)}</span><span class="s">website would leave ${money0(web)}</span></div>` : ''}
+        <div class="stat mstat"><span class="k">RFK makes</span><span class="v" style="color:#4f6f86">${money0(them)}</span><span class="s">selling at shop price</span></div>
+        ${kitchen ? `<div class="stat mstat"><span class="k">Kitchen, power, salt</span><span class="v">${money0(kitchen)}</span><span class="s">what RFK gives you</span></div>` : ''}</div>
+        ${kitchen && hasCost ? `<p class="hint" style="margin-bottom:0">All in, your side is worth ${money0(you + kitchen)} a week and RFK’s is ${money0(them)}. ${you + kitchen > them * 1.5 ? 'That leans your way, so there’s room to give RFK a better price.' : them > (you + kitchen) * 1.5 ? 'That leans RFK’s way, so there’s room to charge a bit more.' : 'That’s a fairly even split.'}</p>` : ''}`;
+    };
+    draw();
+    $('[data-range]', root).addEventListener('input', e => { plan[plan.method] = +e.target.value; draw(); });
+    root.addEventListener('input', e => { if (e.target.matches('[data-bags],[data-kitchen]')) draw(); });
+    root.addEventListener('click', e => {
+      if (e.target.closest('[data-tt]')) { plan.withTime = !plan.withTime; e.target.closest('[data-tt]').classList.toggle('on', plan.withTime); return draw(); }
+      if (e.target.closest('.choices[data-name="method"]')) setTimeout(() => { plan.method = pick(root, 'method'); draw(); });
+    });
+    $('[data-use]', root)?.addEventListener('click', e => {
+      plan.bags = parseInt($('[data-bags]', root).value, 10) || plan.bags; plan.kitchen = $('[data-kitchen]', root).value;
+      act({ action: 'partner-save', prices: Object.fromEntries(sizes.map(s => [s.grams, (priceFor(s) / 100).toFixed(2)])), plan },
+        { btn: e.target, errEl: $('.err', root) }).then(r => r && loadTrade('partner'));
+    });
   });
 }
 
@@ -2655,13 +2986,27 @@ document.addEventListener('click', async e => {
     }
     case 'fs-paper': sheetPaper(id); break;
     case 'order-new': if (!state.direct) await loadTrade('direct'); sheetOrder(); break;
-    case 'order-edit': sheetOrder(state.direct.orders.find(o => o.id === id)); break;
+    case 'rfk-order': if (!state.partner) await loadTrade('partner'); sheetOrder(null, { partner: true }); break;
+    case 'order-edit': sheetOrder(findOrder(id)); break;
+    case 'order-open': sheetOrderCard(id); break;
     case 'order-step': {
       if (['cancelled', 'new'].includes(el.dataset.to) && !arm(el, el.dataset.to === 'cancelled' ? 'Tap again to cancel' : 'Tap again')) break;
-      if (await act({ action: 'order-status', id, status: el.dataset.to }, { close: false })) await loadTrade('direct');
+      if (await act({ action: 'order-status', id, status: el.dataset.to }, { close: false })) { reloadTrade(); refreshBoss(); }
       break;
     }
-    case 'order-paid': if (await act({ action: 'order-paid', id, paid: !!el.dataset.paid }, { close: false })) await loadTrade('direct'); break;
+    case 'order-paid': if (await act({ action: 'order-paid', id, paid: !!el.dataset.paid }, { close: false })) { reloadTrade(); refreshBoss(); } break;
+    case 'web-open': state.ordersSeg = 'website'; render(); setTimeout(() => document.querySelector(`.order[data-id="${CSS.escape(el.dataset.sid)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); break;
+    case 'partner-setup': sheetPartner(); break;
+    case 'rfk-price': sheetRfkPrice(); break;
+    case 'invoice-new': sheetMakeInvoice(); break;
+    case 'invoice': sheetInvoice(id); break;
+    case 'invoice-open': openInvoice(id, el); break;
+    case 'invoice-step': {
+      const to = el.dataset.to;
+      if (['void', 'unpaid'].includes(to) && !arm(el, to === 'void' ? 'Tap again to void' : 'Tap again')) break;
+      if (await act({ action: 'invoice-status', id, status: to })) { await loadTrade('partner'); refreshBoss(); }
+      break;
+    }
     case 'customer-new': sheetCustomer(); break;
     case 'customer': sheetCustomer(state.direct.customers.find(c => c.id === id)); break;
     case 'po-add-supply': addSupplyToOrder(id); break;

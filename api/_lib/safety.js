@@ -92,13 +92,13 @@ export const BATCH_SECTIONS = [
     { k: 'chillerC', type: 'num', label: 'Chiller temperature at finish', unit: '°C', dec: true, limit: { max: 'chillerMax' }, req: true },
     { k: 'stillSubmerged', type: 'tick', label: 'Meat still fully submerged', critical: true }
   ] },
-  { key: 'spice', no: 5, title: 'Spice application', day: 'Next morning', note: 'Not a critical limit. Tracks how much spice actually lands on the meat.', fields: [
-    { k: 'blendLot', type: 'text', label: 'Blend lot / date' },
-    { k: 'seasonedKg', type: 'num', label: 'Meat seasoned', unit: 'kg', dec: true },
-    { k: 'tubBefore', type: 'num', label: 'Spice tub before', unit: 'g' },
-    { k: 'tubAfter', type: 'num', label: 'Spice tub after', unit: 'g' },
+  { key: 'spice', no: 5, title: 'Spice application', day: 'Next morning', note: 'Not a critical limit. Tracks how much spice lands on the meat, and how much mix is left over.', fields: [
+    { k: 'blendLot', type: 'text', label: 'Spice blended on', placeholder: 'e.g. 5 Dec' },
+    { k: 'madeG', type: 'num', label: 'Spice mix made', unit: 'g' },
+    { k: 'leftoverG', type: 'num', label: 'Leftover spice', unit: 'g' },
     { k: 'fallOff', type: 'num', label: 'Fall-off swept up', unit: 'g' },
-    { k: 'perKg', type: 'info', label: 'Spice on meat' }
+    { k: 'perKg', type: 'info', label: 'Spice on meat' },
+    { k: 'spare', type: 'info', label: 'Mix not used' }
   ] },
   { key: 'drying_start', no: 6, title: 'Drying: start', ccp: 'CCP 2', day: 'Next morning', fields: [
     { k: 'ccp1', type: 'tick', label: 'All CCP 1 limits met (if not, do not dry)', critical: true },
@@ -282,9 +282,14 @@ export function evaluate(kind, section, data, at, settings, ctx = {}) {
       if (h < limits.marinateMinH) fails.push(`Marinated ${h} h (critical limit ≥ ${limits.marinateMinH} h)`);
     }
     if (section === 'spice') {
-      const net = (num(data.tubBefore) ?? 0) - (num(data.tubAfter) ?? 0) - (num(data.fallOff) ?? 0);
+      // Older records used tub before / after (and meat seasoned); same sums.
+      const made = num(data.madeG) ?? num(data.tubBefore), left = num(data.leftoverG) ?? num(data.tubAfter), fall = num(data.fallOff) ?? 0;
       const skg = num(data.seasonedKg) ?? kg;
-      if (num(data.tubBefore) != null && num(data.tubAfter) != null && skg) derived.perKg = `${Math.round(net)} g net · ${r1(net / skg)} g/kg (target ${r1(recipe.spiceOnMeat ?? spicePerKg(recipe, ctx.flavour))} g/kg on the meat)`;
+      if (made != null && left != null) {
+        const net = made - left - fall;
+        derived.perKg = skg ? `${Math.round(net)} g · ${r1(net / skg)} g/kg (target ${r1(recipe.spiceOnMeat ?? spicePerKg(recipe, ctx.flavour))} g/kg)` : `${Math.round(net)} g`;
+        if (made > 0) derived.spare = `${Math.round(left + fall)} g (${Math.round((left + fall) / made * 100)}% of the mix)`;
+      }
     }
     if (section === 'drying_end' && S.drying_start?.at) derived.hours = `${r1((new Date(at) - new Date(S.drying_start.at)) / 3.6e6)} hours`;
     if (section === 'slices') {

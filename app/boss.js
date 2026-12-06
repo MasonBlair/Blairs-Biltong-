@@ -1388,9 +1388,10 @@ function liveCheck(root, fields, ctx = {}) {
   const hrs = (fromKey) => S[fromKey]?.at && at ? Math.round((new Date(at) - new Date(S[fromKey].at)) / 36e5 * 10) / 10 : null;
   if (ctx.section === 'marinate_end') { const h = hrs('marinate_start'); if (h != null) { const bad = h < FS().limits.marinateMinH; anyFail = anyFail || bad; set('hours', `<span class="${bad ? 'bad-t' : 'ok-t'}">${h} hours</span>`); } else set('hours', 'Save the start first'); }
   if (ctx.section === 'drying_end') { const h = hrs('drying_start'); set('hours', h != null ? `${h} hours` : '—'); }
-  if (ctx.section === 'spice' && data.tubBefore != null && data.tubAfter != null) {
-    const net = data.tubBefore - data.tubAfter - (data.fallOff || 0), skg = data.seasonedKg || kg;
-    set('perKg', skg ? `${Math.round(net)} g · ${Math.round(net / skg * 10) / 10} g/kg <span class="muted">(target ${R.spiceOnMeat ?? Math.round(((R.coriander || 0) + (R.pepper || 0) + (ctx.flavour === 'dryheat' ? R.chilli || 0 : 0)) * 10) / 10} g/kg on the meat)</span>` : `${Math.round(net)} g`);
+  if (ctx.section === 'spice' && data.madeG != null && data.leftoverG != null) {
+    const net = data.madeG - data.leftoverG - (data.fallOff || 0), spare = data.leftoverG + (data.fallOff || 0);
+    set('perKg', kg ? `${Math.round(net)} g · ${Math.round(net / kg * 10) / 10} g/kg <span class="muted">(target ${R.spiceOnMeat ?? Math.round(((R.coriander || 0) + (R.pepper || 0) + (ctx.flavour === 'dryheat' ? R.chilli || 0 : 0)) * 10) / 10} g/kg)</span>` : `${Math.round(net)} g`);
+    if (data.madeG > 0) set('spare', `${Math.round(spare)} g <span class="muted">(${Math.round(spare / data.madeG * 100)}% of the mix)</span>`);
   }
   if (ctx.section === 'post' && kg && data.finalKg) set('yield', `${Math.round(data.finalKg / kg * 1000) / 10}%`);
   if (ctx.section === 'slices') {
@@ -1615,8 +1616,8 @@ async function sheetPaper(batchId) {
       ${row('Meat still fully submerged at finish', val({ type: 'tick' }, me?.data?.stillSubmerged), me ? me.data.stillSubmerged === true : undefined)}
 
       ${head(4, 'Spice application', S.spice)}${plain('spice')}
-      ${S.spice?.data?.tubBefore != null && S.spice?.data?.tubAfter != null ? row('Taken from tub', `<b>${Math.round(S.spice.data.tubBefore - S.spice.data.tubAfter)} g</b>`) : ''}
-      ${d('spice').perKg ? row('Net on meat ÷ kg', `<b>${esc(d('spice').perKg)}</b>`) : ''}
+      ${d('spice').perKg ? row('Spice on meat', `<b>${esc(d('spice').perKg)}</b>`) : ''}
+      ${d('spice').spare ? row('Mix not used', `<b>${esc(d('spice').spare)}</b>`) : ''}
 
       ${head(5, 'Drying', S.drying_start || S.drying_end, 'CCP 2')}${plain('drying_start')}
       ${row('Start: date / time', S.drying_start ? `<b>${dt(S.drying_start.at)} · ${tm(S.drying_start.at)}</b>` : blank)}

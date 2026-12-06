@@ -306,32 +306,52 @@ export async function printHtml(from, to) {
       ${chain.map(p => `<div class="old">${esc(nzTime(p.created_at))} · ${esc(p.initials)} · ${oldValues(p)}</div>`).join('')}</div>`;
   };
 
-  // Batch records
+  // Batch records: one compact block per batch (roughly a page). Each section is one row:
+  // what was recorded on the left, when / who / result on the right.
+  const LEGACY = { tubBefore: ['Spice tub before', 'g'], tubAfter: ['Spice tub after', 'g'], seasonedKg: ['Meat seasoned', 'kg'] };
+  const inlineVals = (sec, r) => {
+    const ticks = [], vals = [];
+    for (const f of sec.fields) {
+      if (f.type === 'slices') continue;
+      const v = f.type === 'info' ? r.result?.derived?.[f.k] : r.data?.[f.k];
+      if (f.type === 'tick') { ticks.push(v === true ? `<span class="tk">✓ ${esc(f.label)}</span>` : `<span class="tk no">✗ ${esc(f.label)}</span>`); continue; }
+      if (v === undefined || v === null || v === '') { if (f.type !== 'info') vals.push(`<span class="v">${esc(f.label)} <span class="dim">—</span></span>`); continue; }
+      vals.push(`<span class="v">${esc(f.label)} <b>${esc(v)}${f.unit && f.type !== 'info' ? ' ' + esc(f.unit) : ''}</b></span>`);
+    }
+    for (const [k, [label, unit]] of Object.entries(LEGACY)) {
+      const v = r.data?.[k];
+      if (sec.key === 'spice' && v != null && v !== '') vals.push(`<span class="v">${esc(label)} <b>${esc(v)} ${unit}</b></span>`);
+    }
+    return vals.join('') + (ticks.length ? `<div class="ticks">${ticks.join('')}</div>` : '');
+  };
+  const sliceGrid = r => {
+    const sl = r.result?.derived?.slices || [];
+    if (!sl.length) return '';
+    const cell = (x, k) => x[k] ?? '';
+    return `<table class="sg"><tr><th>Slice</th>${sl.map(x => `<th>${x.no}</th>`).join('')}</tr>
+      <tr><td>Thick mm</td>${sl.map(x => `<td>${cell(x, 'thick')}</td>`).join('')}</tr>
+      <tr><td>Raw g</td>${sl.map(x => `<td>${cell(x, 'raw')}</td>`).join('')}</tr>
+      <tr><td>Dry g</td>${sl.map(x => `<td>${cell(x, 'dry')}</td>`).join('')}</tr>
+      <tr><td>Loss %</td>${sl.map(x => `<td>${cell(x, 'loss')}</td>`).join('')}</tr>
+      <tr><td>Pass</td>${sl.map(x => `<td>${x.pass == null ? '' : x.pass ? '✓' : '<b class="no">✗</b>'}</td>`).join('')}</tr></table>`;
+  };
   const batchIds = [...new Set(current.filter(r => r.kind === 'batch').map(r => r.batch_id))];
   let html = '';
   for (const id of batchIds) {
     const rs = current.filter(r => r.kind === 'batch' && r.batch_id === id);
-    const b = rs[0];
-    html += `<section class="batch"><h2>Batch record · ${esc(b.code)} · ${esc(b.flavour === 'dryheat' ? 'Dry Heat' : 'Original')} · ${esc(b.raw_kg)} kg raw</h2>`;
+    const b = rs[0], rel = rs.find(x => x.section === 'release');
+    html += `<section class="batch"><h2>Batch record · ${esc(b.code)} · ${esc(b.flavour === 'dryheat' ? 'Dry Heat' : 'Original')} · ${esc(b.raw_kg)} kg raw
+      <span class="h2r">${rel ? `Released ${esc(nzTime(rel.at))} · ${esc(rel.initials || '')}` : 'Not released'}</span></h2><table class="rec">`;
     for (const sec of BATCH_SECTIONS) {
       const r = rs.find(x => x.section === sec.key);
-      html += `<div class="sec"><h3>${sec.no}. ${esc(sec.title)}${sec.ccp ? ` <span class="ccp">${esc(sec.ccp)}</span>` : ''}</h3>`;
-      if (!r) { html += `<p class="dim">Not recorded.</p></div>`; continue; }
-      html += `<p class="meta">${esc(nzTime(r.at))} · ${esc(r.initials || '')} · ${resultLine(r)}</p>`;
-      if (sec.key === 'release') {
-        html += `<table>${(r.result?.derived?.checks || []).map(c => `<tr><td>${esc(c.label)}</td><td>${c.ok ? '✓' : '✗'}</td></tr>`).join('')}
-          <tr><td><b>Released for sale</b></td><td><b>${esc(r.initials)} · ${esc(nzTime(r.at))}</b></td></tr></table>`;
-      } else {
-        html += `<table>${sec.fields.filter(f => f.type !== 'slices').map(f => `<tr><td>${esc(f.label)}</td><td>${fieldValue(f, r.data[f.k], r.result?.derived)}</td></tr>`).join('')}</table>`;
-        if (sec.key === 'slices') {
-          const sl = r.result?.derived?.slices || [];
-          html += `<table class="grid"><tr><th>Slice</th><th>Thick mm</th><th>Raw g</th><th>Dry g</th><th>Loss %</th><th>Pass</th></tr>${sl.map(x =>
-            `<tr><td>${x.no}</td><td>${x.thick ?? ''}</td><td>${x.raw ?? ''}</td><td>${x.dry ?? ''}</td><td>${x.loss ?? ''}</td><td>${x.pass == null ? '' : x.pass ? '✓' : '<b class="no">✗</b>'}</td></tr>`).join('')}</table>`;
-        }
-      }
-      html += edits(r) + `</div>`;
+      const name = `<td class="sn">${sec.no}. ${esc(sec.title)}${sec.ccp ? ` <span class="ccp">${esc(sec.ccp)}</span>` : ''}</td>`;
+      if (!r) { html += `<tr>${name}<td class="dim">Not recorded</td><td class="wh"></td></tr>`; continue; }
+      let body;
+      if (sec.key === 'release') body = `<div class="ticks">${(r.result?.derived?.checks || []).map(c => `<span class="tk${c.ok ? '' : ' no'}">${c.ok ? '✓' : '✗'} ${esc(c.label)}</span>`).join('')}</div>`;
+      else body = inlineVals(sec, r) + (sec.key === 'slices' ? sliceGrid(r) : '');
+      html += `<tr>${name}<td>${body}${edits(r)}</td><td class="wh">${esc(nzTime(r.at))} · ${esc(r.initials || '')}<br>${resultLine(r)}</td></tr>`;
     }
-    html += `</section>`;
+    html += `</table></section>`;
   }
 
   const table = (title, kind, head, row) => {
@@ -374,9 +394,14 @@ table{width:100%;border-collapse:collapse;margin:4px 0}td,th{border:1px solid #d
 th{background:#f2ece1;font-size:11px;text-transform:uppercase;letter-spacing:.06em}td:first-child{width:42%}table.grid td:first-child{width:auto}
 .meta{margin:2px 0 4px;color:#5a4a38}.ok{color:#3d6a37;font-weight:bold}.bad,.no{color:#9a3324;font-weight:bold}.warn{color:#9a6114;font-weight:bold}.dim{color:#8a7a66}
 .edit{margin:6px 0;padding:6px 8px;background:#fdf6e9;border-left:3px solid #b9873c;font-size:12px}.old{color:#6b5b49;text-decoration:line-through;margin-top:3px;word-break:break-all}
-.sec{break-inside:avoid}section.batch{break-before:page}section.batch:first-of-type{break-before:auto}
+.sec{break-inside:avoid}table.rec tr{break-inside:avoid}h2{break-after:avoid}
+table.rec{font-size:11.5px}table.rec td{padding:3px 6px}table.rec td:first-child{width:auto}
+td.sn{width:17%!important;font-weight:bold}td.wh{width:19%;font-size:10.5px;color:#5a4a38}
+.v{display:inline-block;margin:0 12px 1px 0}.ticks{margin-top:1px}.tk{display:inline-block;margin:0 10px 0 0;color:#3d6a37}.tk.no{color:#9a3324;font-weight:bold}
+.h2r{float:right;font-weight:normal;font-size:12px;opacity:.85}
+table.sg{margin:4px 0 0;font-size:10.5px}table.sg td,table.sg th{padding:1px 4px;text-align:center}table.sg td:first-child,table.sg th:first-child{text-align:left;width:auto;white-space:nowrap}
 .bar{position:sticky;top:0;background:#fff;padding:10px 0;display:flex;gap:8px}button{font:bold 13px Helvetica;padding:10px 16px;border:0;border-radius:6px;background:#b9873c;color:#150e07}
-@media print{.bar{display:none}body{padding:0}h2{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+@media print{@page{margin:12mm}.bar{display:none}body{padding:0;font-size:11.5px}h2{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body>
 <div class="bar"><button onclick="window.print()">Print or save as PDF</button></div>
 <header><h1>Blair's Biltong · Food safety records</h1>

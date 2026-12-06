@@ -1217,8 +1217,8 @@ const flavourLabel = id => state.data.flavours.find(f => f.id === id)?.label || 
 
 function logRow(r) {
   let t = KIND_LABEL[r.kind], d = '';
-  if (r.kind === 'chiller') { t = `${r.data.readingC} °C · ${esc(r.data.unit || 'Fridge')}`; d = r.data.action ? 'Action: ' + esc(r.data.action) : ''; }
-  if (r.kind === 'cleaning') d = Object.keys(r.data.areas || {}).filter(k => r.data.areas[k]?.cleaned || r.data.areas[k]?.sanitised).map(esc).join(', ');
+  if (r.kind === 'chiller') { t = `${r.data.readingC} °C · ${esc(r.data.unit || 'Fridge')}`; d = r.data.fromBatch ? `From batch ${esc(r.data.fromBatch.code)}, ${esc(r.data.fromBatch.step.toLowerCase())}` : r.data.action ? 'Action: ' + esc(r.data.action) : ''; }
+  if (r.kind === 'cleaning') d = (r.data.fromBatch ? `Batch ${esc(r.data.fromBatch.code)} · ` : '') + Object.keys(r.data.areas || {}).filter(k => r.data.areas[k]?.cleaned || r.data.areas[k]?.sanitised).map(esc).join(', ');
   if (r.kind === 'calibration') { const e = state.safety.schema.calibration.find(c => c.id === r.data.equipment); t = e ? e.label : 'Calibration'; d = e ? `${esc(e.check)} · ${r.data.reading} vs ${r.data.reference} ${e.unit}` : ''; }
   if (r.kind === 'corrective') { t = esc(String(r.data.what || '').slice(0, 70)); d = r.code ? 'Batch ' + esc(r.code) : ''; }
   if (r.kind === 'skip') { t = esc(r.data.title); d = 'Reason: ' + esc(r.data.reason); }
@@ -1256,6 +1256,10 @@ function optionsFor(f) {
   return f.options.map(o => [o, o]);
 }
 function fieldHtml(f, v) {
+  const h = fieldInner(f, v);
+  return f.alsoLog ? h + `<p class="hint" style="margin:4px 2px 0">↳ Also goes in your ${f.alsoLog === 'chiller' ? 'fridge temperature' : 'cleaning'} log, no need to enter it twice.</p>` : h;
+}
+function fieldInner(f, v) {
   const id = 'f-' + f.k;
   switch (f.type) {
     case 'text': return `<label class="f" for="${id}">${esc(f.label)}</label><input class="in" id="${id}" data-k="${f.k}" value="${esc(v ?? '')}" placeholder="${esc(f.placeholder || '')}">`;

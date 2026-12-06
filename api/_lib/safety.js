@@ -70,10 +70,10 @@ export const BATCH_SECTIONS = [
     { k: 'packagingOk', type: 'tick', label: 'Packaging intact, no off odour' },
     { k: 'arrivalC', type: 'num', label: 'Temperature on arrival', unit: '°C', dec: true, limit: { max: 'chillerMax' } },
     { k: 'chillerTime', type: 'time', label: 'Into chiller at' },
-    { k: 'chillerC', type: 'num', label: 'Chiller temperature', unit: '°C', dec: true, limit: { max: 'chillerMax' } }
+    { k: 'chillerC', type: 'num', label: 'Chiller temperature', unit: '°C', dec: true, limit: { max: 'chillerMax' }, alsoLog: 'chiller' }
   ] },
   { key: 'slicing', no: 2, title: 'Trimming and slicing', day: 'Marinating day', fields: [
-    { k: 'sanitised', type: 'tick', label: 'Surfaces, knives and boards sanitised' },
+    { k: 'sanitised', type: 'tick', label: 'Surfaces, knives and boards sanitised', alsoLog: 'cleaning' },
     { k: 'hands', type: 'tick', label: 'Hands washed' },
     { k: 'samples', type: 'tick', label: 'Sample slices numbered and weighed (step 6)' },
     { k: 'trimmedKg', type: 'num', label: 'Trimmed weight', unit: 'kg', dec: true, req: true },
@@ -85,11 +85,11 @@ export const BATCH_SECTIONS = [
     { k: 'vinegarG', type: 'num', label: 'Malt vinegar weighed', unit: 'g' },
     { k: 'worcMl', type: 'num', label: 'Lea & Perrins measured', unit: 'mL' },
     { k: 'submerged', type: 'tick', label: 'Meat fully submerged', critical: true },
-    { k: 'chillerC', type: 'num', label: 'Chiller temperature at start', unit: '°C', dec: true, limit: { max: 'chillerMax' }, req: true }
+    { k: 'chillerC', type: 'num', label: 'Chiller temperature at start', unit: '°C', dec: true, limit: { max: 'chillerMax' }, req: true, alsoLog: 'chiller' }
   ] },
   { key: 'marinate_end', no: 4, title: 'Marinating: finish', ccp: 'CCP 1', day: 'Next morning', fields: [
     { k: 'hours', type: 'info', label: 'Total marinating time' },
-    { k: 'chillerC', type: 'num', label: 'Chiller temperature at finish', unit: '°C', dec: true, limit: { max: 'chillerMax' }, req: true },
+    { k: 'chillerC', type: 'num', label: 'Chiller temperature at finish', unit: '°C', dec: true, limit: { max: 'chillerMax' }, req: true, alsoLog: 'chiller' },
     { k: 'stillSubmerged', type: 'tick', label: 'Meat still fully submerged', critical: true }
   ] },
   { key: 'spice', no: 5, title: 'Spice application', day: 'Next morning', note: 'Not a critical limit. Tracks how much spice lands on the meat, and how much mix is left over.', fields: [
@@ -103,7 +103,7 @@ export const BATCH_SECTIONS = [
   { key: 'drying_start', no: 6, title: 'Drying: start', ccp: 'CCP 2', day: 'Next morning', fields: [
     { k: 'ccp1', type: 'tick', label: 'All CCP 1 limits met (if not, do not dry)', critical: true },
     { k: 'meatOk', type: 'tick', label: 'Marinated meat OK: no off odour, slime or discolouration', critical: true },
-    { k: 'dryerClean', type: 'tick', label: 'Dryer and drying space cleaned and sanitised' },
+    { k: 'dryerClean', type: 'tick', label: 'Dryer and drying space cleaned and sanitised', alsoLog: 'cleaning' },
     { k: 'samplesIn', type: 'tick', label: 'Sample slices loaded and identifiable' },
     { k: 'hung', type: 'tick', label: 'Hung, not touching' },
     { k: 'settingC', type: 'num', label: 'Dryer setting', unit: '°C' }
@@ -127,7 +127,7 @@ export const BATCH_SECTIONS = [
   ] },
   { key: 'packing', no: 10, title: 'Packaging and labelling', day: 'Packing day', fields: [
     { k: 'hands', type: 'tick', label: 'Hands washed' },
-    { k: 'bench', type: 'tick', label: 'Bench sanitised' },
+    { k: 'bench', type: 'tick', label: 'Bench sanitised', alsoLog: 'cleaning' },
     { k: 'gloves', type: 'tick', label: 'Gloves on' },
     { k: 'bags', type: 'tick', label: 'Bags clean and dry' },
     { k: 'scale', type: 'tick', label: 'Scale checked against known weight' },

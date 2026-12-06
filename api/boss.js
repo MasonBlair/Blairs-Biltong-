@@ -607,7 +607,8 @@ const ACTIONS = {
   /* ---- food safety records ---- */
   async 'fs-save'(c, b) {
     const r = await saveRecord(c, b, fail);
-    const msg = r.pass === false ? 'Saved. A limit wasn’t met.' : r.pass === null && r.missing?.length ? 'Saved. Some parts still to do.' : 'Saved';
+    const also = r.linked?.length ? ` Also logged in ${r.linked.map(k => k === 'chiller' ? 'fridge temps' : 'cleaning').join(' and ')}.` : '';
+    const msg = (r.pass === false ? 'Saved. A limit wasn’t met.' : r.pass === null && r.missing?.length ? 'Saved. Some parts still to do.' : 'Saved.') + also;
     return { msg, record: r };
   },
   async 'fs-void'(c, b) { return voidRecord(c, b, fail); },

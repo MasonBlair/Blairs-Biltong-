@@ -104,8 +104,62 @@ export async function saveRecord(c, b, fail) {
     const kg = Number(data.trimmedKg);
     if (kg > 0 && kg < 200) await c.query('UPDATE batches SET raw_kg = $2 WHERE id = $1', [batchId, kg]);
   }
+  // Fridge temperatures and cleaning done during a batch go into the daily logs too,
+  // so they're only entered once and count towards the reminders.
+  let linked = [];
+  if (kind === 'batch') linked = await syncBatchLogs(c, { batchId, section, data, at, initials, s });
   // A chiller reading over the limit while a batch is marinating affects that batch.
-  return { id: row.id, pass: result.pass, fails: result.fails, notes: result.notes, missing: result.missing, derived: result.derived };
+  return { id: row.id, linked, pass: result.pass, fails: result.fails, notes: result.notes, missing: result.missing, derived: result.derived };
+}
+
+/* ------------------------------------------------- batch record → daily logs */
+// Which batch sections carry a fridge reading or cleaning, and where they land in the logs.
+const BATCH_TO_CHILLER = { receiving: 'Into chiller', marinate_start: 'Marinating start', marinate_end: 'Marinating finish' };
+const BATCH_TO_CLEANING = {
+  slicing: { tick: 'sanitised', areas: ['Benches, boards, knives, slicer, containers'], label: 'Trimming and slicing' },
+  drying_start: { tick: 'dryerClean', areas: ['Dehydrator racks, hooks, interior', 'Drying space'], label: 'Drying start' },
+  packing: { tick: 'bench', areas: ['Benches, boards, knives, slicer, containers'], label: 'Packing' }
+};
+
+async function syncBatchLogs(c, { batchId, section, data, at, initials, s }) {
+  const chill = BATCH_TO_CHILLER[section], clean = BATCH_TO_CLEANING[section];
+  if (!chill && !clean) return [];
+  const { rows: [bt] } = await c.query('SELECT code FROM batches WHERE id = $1', [batchId]);
+  const from = { batchId, section, code: bt?.code || '', step: chill || clean.label };
+  // Re-saving the section replaces what it put in the logs last time.
+  const { rows: old } = await c.query(`SELECT id, kind FROM fs_records WHERE kind IN ('chiller','cleaning') AND ${CUR}
+                                        AND (data->'fromBatch'->>'batchId')::int = $1 AND data->'fromBatch'->>'section' = $2`, [batchId, section]);
+  const out = [];
+  const put = async (kind, d) => {
+    const prev = old.find(o => o.kind === kind);
+    const res = evaluate(kind, null, d, at, s, {});
+    if (prev) await c.query(`UPDATE fs_records SET superseded = true WHERE id = $1`, [prev.id]);
+    const { rows: [r] } = await c.query(
+      `INSERT INTO fs_records (kind, at, data, pass, result, initials, replaces, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [kind, at, JSON.stringify(d), res.pass, JSON.stringify({ fails: res.fails, notes: res.notes, missing: [], derived: res.derived }),
+        initials, prev?.id || null, prev ? 'Batch record updated' : null]);
+    out.push(kind);
+    return r.id;
+  };
+  const drop = async kind => { const prev = old.find(o => o.kind === kind); if (prev) await c.query(`UPDATE fs_records SET void = true, reason = 'Removed from the batch record' WHERE id = $1`, [prev.id]); };
+
+  if (chill) {
+    const v = data.chillerC;
+    if (v === '' || v == null || !Number.isFinite(Number(v))) await drop('chiller');
+    else {
+      const over = Number(v) > Number(s.limits.chillerMax);
+      await put('chiller', { unit: s.units[0] || 'Chiller', readingC: Number(v), fromBatch: from,
+        action: over ? `Over the limit during batch ${from.code} (${chill}). See that batch record and its corrective action.` : '' });
+    }
+  }
+  if (clean) {
+    if (data[clean.tick] !== true) await drop('cleaning');
+    else {
+      const { rows: [lastClean] } = await c.query(`SELECT data->>'product' AS product FROM fs_records WHERE kind = 'cleaning' AND ${CUR} AND data->>'product' <> '' ORDER BY at DESC LIMIT 1`);
+      await put('cleaning', { areas: Object.fromEntries(clean.areas.map(a => [a, { cleaned: true, sanitised: true }])), product: lastClean?.product || '', fromBatch: from });
+    }
+  }
+  return out;
 }
 
 export async function voidRecord(c, b, fail) {
@@ -113,6 +167,9 @@ export async function voidRecord(c, b, fail) {
   if (!reason) fail('Say why it’s being removed');
   const { rowCount } = await c.query(`UPDATE fs_records SET void = true, reason = $2 WHERE id = $1 AND ${CUR}`, [Number(b.id), reason.slice(0, 300)]);
   if (!rowCount) fail('Already changed');
+  const { rows: [r] } = await c.query(`SELECT kind, batch_id, section FROM fs_records WHERE id = $1`, [Number(b.id)]);
+  if (r?.kind === 'batch') await c.query(`UPDATE fs_records SET void = true, reason = $3 WHERE kind IN ('chiller','cleaning') AND ${CUR}
+      AND (data->'fromBatch'->>'batchId')::int = $1 AND data->'fromBatch'->>'section' = $2`, [r.batch_id, r.section, 'Batch record entry removed: ' + reason.slice(0, 250)]);
   return { msg: 'Marked as not valid. It’s kept in the history.' };
 }
 
@@ -359,11 +416,11 @@ export async function printHtml(from, to) {
     return `<section><h2>${title}</h2>${rs.length ? `<table class="grid"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rs.map(r => `<tr>${row(r).map(c => `<td>${c}</td>`).join('')}</tr>${prevChain(r).length ? `<tr><td colspan="${head.length}">${edits(r)}</td></tr>` : ''}`).join('')}</table>` : '<p class="dim">No entries in this period.</p>'}</section>`;
   };
   html += table('Chiller temperature log', 'chiller', ['Date and time', 'Fridge', 'Reading', 'Result', 'Action', 'Initials'],
-    r => [esc(nzTime(r.at)), esc(r.data.unit || ''), esc(r.data.readingC) + ' °C', resultLine(r), esc(r.data.action || ''), esc(r.initials || '')]);
+    r => [esc(nzTime(r.at)), esc(r.data.unit || '') + (r.data.fromBatch ? `<br><span class="dim">Batch ${esc(r.data.fromBatch.code)} · ${esc(r.data.fromBatch.step)}</span>` : ''), esc(r.data.readingC) + ' °C', resultLine(r), esc(r.data.action || ''), esc(r.initials || '')]);
   html += table('Cleaning and sanitising log', 'cleaning', ['Date and time', 'Area or equipment', 'Cleaned', 'Sanitised', 'Product', 'Initials'],
     r => {
       const a = Object.entries(r.data.areas || {}).filter(([, v]) => v?.cleaned || v?.sanitised);
-      return [esc(nzTime(r.at)), a.map(([k]) => esc(k)).join('<br>'), a.map(([, v]) => v.cleaned ? '✓' : '✗').join('<br>'), a.map(([, v]) => v.sanitised ? '✓' : '✗').join('<br>'), esc(r.data.product || ''), esc(r.initials || '')];
+      return [esc(nzTime(r.at)), a.map(([k]) => esc(k)).join('<br>'), a.map(([, v]) => v.cleaned ? '✓' : '✗').join('<br>'), a.map(([, v]) => v.sanitised ? '✓' : '✗').join('<br>'), esc(r.data.product || '') + (r.data.fromBatch ? `<br><span class="dim">Batch ${esc(r.data.fromBatch.code)} · ${esc(r.data.fromBatch.step)}</span>` : ''), esc(r.initials || '')];
     });
   html += table('Calibration log', 'calibration', ['Date and time', 'Equipment', 'Check', 'Reference', 'Reading', 'Result', 'Action', 'Initials'],
     r => { const e = CALIBRATION.find(c => c.id === r.data.equipment) || {}; return [esc(nzTime(r.at)), esc(e.label || ''), esc(e.check || ''), esc(r.data.reference) + ' ' + esc(e.unit || ''), esc(r.data.reading) + ' ' + esc(e.unit || ''), resultLine(r), esc(r.data.action || ''), esc(r.initials || '')]; });

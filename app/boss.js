@@ -1265,6 +1265,8 @@ function fieldInner(f, v) {
     case 'text': return `<label class="f" for="${id}">${esc(f.label)}</label><input class="in" id="${id}" data-k="${f.k}" value="${esc(v ?? '')}" placeholder="${esc(f.placeholder || '')}">`;
     case 'area': return `<div class="${f.failOnly ? 'fail-only hide' : ''}" data-wrap="${f.k}"><label class="f" for="${id}">${esc(f.label)}</label><textarea class="in" id="${id}" data-k="${f.k}" placeholder="${esc(f.placeholder || '')}">${esc(v ?? '')}</textarea></div>`;
     case 'time': return `<label class="f" for="${id}">${esc(f.label)}</label><input class="in" type="time" id="${id}" data-k="${f.k}" value="${esc(v ?? '')}">`;
+    case 'datetime': return `<label class="f" for="${id}">${esc(f.label)}</label><input class="in" type="datetime-local" id="${id}" data-k="${f.k}" value="${esc(v ?? '')}">`;
+    case 'date': return `<label class="f" for="${id}">${esc(f.label)}</label><input class="in" type="date" id="${id}" data-k="${f.k}" value="${esc(v ?? '')}">`;
     case 'info': return `<div class="info-row"><span class="muted">${esc(f.label)}</span><b data-info="${f.k}">—</b></div>`;
     case 'choice': {
       const opts = optionsFor(f);
@@ -1667,6 +1669,7 @@ async function sheetFsRecord(id) {
     if (f.type === 'checklist') return Object.entries(v || {}).map(([k, x]) => `${esc(k)}: ${x.cleaned ? 'cleaned' : ''}${x.cleaned && x.sanitised ? ' + ' : ''}${x.sanitised ? 'sanitised' : ''}`).join('<br>') || '—';
     if (f.type === 'choice' && f.options === 'calibration') { const e = state.safety.schema.calibration.find(c => c.id === v); return e ? esc(`${e.label}: ${e.check}`) : '—'; }
     if (f.type === 'vslices') { const vr = r.result?.derived?.validation; return vr ? `${vr.done} of 15 complete` : '—'; }
+    if ((f.type === 'datetime' || f.type === 'date') && v) { const [d, t] = String(v).split('T'); return esc(`${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}${t ? ' ' + t.slice(0, 5) : ''}`); }
     return v == null || v === '' ? '<span class="faint">—</span>' : esc(v) + (f.unit ? ' ' + esc(f.unit) : '');
   };
   openSheet(KIND_LABEL[r.kind], `

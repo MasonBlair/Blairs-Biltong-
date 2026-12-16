@@ -428,7 +428,7 @@ export async function printHtml(from, to) {
   if (vals.length) html += `<section><h2>Water activity validation (setup) records</h2>${vals.map(r => {
     const v = r.result?.derived?.validation || { rows: [] };
     return `<div class="sec"><p class="meta">${esc(nzTime(r.at))} · ${esc(r.initials || '')} · ${resultLine(r)}</p>
-      <table>${LOG_FORMS.validation.fields.filter(f => f.type !== 'vslices').map(f => `<tr><td>${esc(f.label)}</td><td>${esc(r.data[f.k] ?? '—')}${f.unit && r.data[f.k] != null ? ' ' + esc(f.unit) : ''}</td></tr>`).join('')}
+      <table>${LOG_FORMS.validation.fields.filter(f => f.type !== 'vslices').map(f => `<tr><td>${esc(f.label)}</td><td>${esc((f.type === 'datetime' || f.type === 'date') && r.data[f.k] ? String(r.data[f.k]).replace('T', ' ') : r.data[f.k] ?? '—')}${f.unit && r.data[f.k] != null ? ' ' + esc(f.unit) : ''}</td></tr>`).join('')}
       <tr><td><b>Release threshold</b></td><td><b>${v.threshold != null ? esc(v.threshold) + '% weight loss, slices up to ' + esc(v.appliesToMm ?? '—') + ' mm' : 'Not set'}</b></td></tr></table>
       <table class="grid"><tr><th>Slice</th><th>Position</th><th>Thick mm</th><th>Raw g</th><th>Dry g</th><th>Loss g</th><th>Loss %</th><th>Rank</th><th>Lab</th><th>aw</th></tr>${v.rows.map(x =>
         `<tr><td>${x.no}</td><td>${esc(x.pos)}</td><td>${x.thick ?? ''}</td><td>${x.raw ?? ''}</td><td>${x.dry ?? ''}</td><td>${x.lossG ?? ''}</td><td>${x.loss ?? ''}</td><td>${x.rank ?? ''}</td><td>${x.lab ? '✓' : ''}</td><td>${x.aw ?? ''}</td></tr>`).join('')}</table>${edits(r)}</div>`;

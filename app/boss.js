@@ -351,7 +351,10 @@ function batchCard(b) {
   const step = STEP[b.status];
   let body = '';
   if (open) {
-    const next = { marinating: ['Hung to dry', 'drying'], drying: ['Ready to pack', 'ready'], ready: ['Pack bags', 'pack'] }[b.status];
+    const released = state.data.safety?.batches?.[b.id]?.released;
+    // Once the food safety record is released there's nothing left but counting bags.
+    const next = released && b.status !== 'marinating' ? ['Pack bags', 'pack']
+      : { marinating: ['Hung to dry', 'drying'], drying: ['Ready to pack', 'ready'], ready: ['Pack bags', 'pack'] }[b.status];
     const since = b.status === 'drying' && b.drying_on ? ` · day ${daysUntil(b.drying_on) * -1 + 1} of drying` : '';
     body = `<div class="steps">${[0, 1, 2, 3].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>
       <div class="steps-l">${['Marinate', 'Dry', 'Ready', 'Packed'].map((l, i) => `<span class="${i === step ? 'on' : ''}">${l}</span>`).join('')}</div>
@@ -1555,7 +1558,8 @@ async function sheetFsBatch(batchId) {
       return `<button class="it" data-do="fs-section" data-id="${batchId}" data-section="${s.key}">${icon(s)}<span class="main"><span class="t">${esc(s.title)}</span><span class="d">${sub}</span></span>${CHEV}</button>`;
     }).join('')}</div>`).join('')}
     <label class="f">Release for sale</label>
-    <div class="card mb0">${S.release ? `<div class="row"><span class="sdot ok">${TICK}</span><div><b>Released</b><div class="small muted">${when(S.release.at)} · ${esc(S.release.initials)}</div></div></div>` :
+    <div class="card mb0">${S.release ? `<div class="row"><span class="sdot ok">${TICK}</span><div><b>Released</b><div class="small muted">${when(S.release.at)} · ${esc(S.release.initials)}</div></div></div>
+       ${b.packedBags ? `<p class="small muted" style="margin:10px 0 0">${plural(b.packedBags, 'bag')} in stock from this batch.</p>` : `<button class="btn full mt" data-do="pack" data-id="${batchId}">Count bags into stock</button>`}` :
       `${release.map(c => `<div class="rel ${c.ok ? 'ok' : ''}"><span class="mini ${c.ok ? 'on' : ''}">${TICK}</span><span>${esc(c.label)}</span></div>`).join('')}
        <button class="btn full mt" data-do="fs-release" data-id="${batchId}" ${release.every(c => c.ok) ? '' : 'disabled'}>Release batch for sale · ${esc(FS().initials || '')}</button>
        ${release.every(c => c.ok) ? '' : '<p class="hint">Everything above needs a tick first.</p>'}`}</div>
@@ -2967,7 +2971,10 @@ document.addEventListener('click', async e => {
       const r = await post({ action: 'fs-save', kind: 'batch', section: 'release', batchId: id, data: {} });
       el.disabled = false;
       if (!r.ok) { toast(r.data.error, true); break; }
-      toast('Batch released for sale'); await Promise.all([loadSafety(), loadBoss()]); render(); sheetFsBatch(id);
+      toast('Batch released for sale'); await Promise.all([loadSafety(), loadBoss()]); render();
+      // Released but no bags in stock yet: ask for the counts straight away.
+      const rb = state.data.batches.find(x => x.id === id);
+      if (rb && !rb.packedBags) { closeSheet(); setTimeout(() => sheetPack(id), 270); } else sheetFsBatch(id);
       break;
     }
     case 'fs-record': if ($('#sheet').classList.contains('on')) { closeSheet(); setTimeout(() => sheetFsRecord(id), 270); } else sheetFsRecord(id); break;

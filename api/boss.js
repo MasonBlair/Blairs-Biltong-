@@ -432,12 +432,12 @@ const ACTIONS = {
     const { rows: [bt] } = await c.query('SELECT * FROM batches WHERE id = $1', [id]); if (!bt) fail('Batch not found');
     const on = isDate(b.date) ? b.date : todayNZ();
     const to = String(b.status);
+    if (!['marinating', 'drying', 'ready', 'packed', 'closed'].includes(to)) fail('Unknown step');
     const col = { drying: 'drying_on', ready: 'ready_on' }[to];
     if (col) await c.query(`UPDATE batches SET status = $2, ${col} = $3 WHERE id = $1`, [id, to, on]);
+    else await c.query(`UPDATE batches SET status = $2 WHERE id = $1`, [id, to]);
     // Tapping "Hung to dry" today records the exact time it went on.
     if (to === 'drying' && on === todayNZ()) await c.query(`UPDATE batches SET drying_at = now() WHERE id = $1`, [id]);
-    else if (to === 'closed' || to === 'packed' || to === 'marinating' || to === 'drying') await c.query(`UPDATE batches SET status = $2 WHERE id = $1`, [id, to]);
-    else fail('Unknown step');
     return { msg: `${bt.code}: ${to}` };
   },
 

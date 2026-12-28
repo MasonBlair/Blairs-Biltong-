@@ -104,7 +104,7 @@ const MIGRATIONS = [
     reorder_qty  numeric(12,2),
     cost_cents   numeric(12,4),           -- cost per unit
     supplier     text,
-    auto_use     text,                    -- bag-50 | bag-100 | bag-200 | bag-any | raw-kg | null
+    auto_use     text,                    -- bag-50 | bag-100 | bag-200 | bag-500 | bag-100+ | bag-any | raw-kg | null
     use_per      numeric(12,4) NOT NULL DEFAULT 1,
     sort         int NOT NULL DEFAULT 100,
     archived     boolean NOT NULL DEFAULT false

@@ -165,6 +165,13 @@ test('sold-out flavour is refused at checkout', () => {
   }
 });
 
+test('500g is tracked but never sold online, even with live stock on', () => {
+  assert.ok(CATALOGUE['original-500']);
+  for (const opts of [{}, { liveStock: true }]) {
+    assert.throws(() => buildSessionPayload([{ id: 'original-500', qty: 1 }], SITE, undefined, opts), /SOLD_OUT/);
+  }
+});
+
 test('old single-size ids are no longer accepted', () => {
   assert.throws(() => buildSessionPayload([{ id: 'original', qty: 1 }], SITE), /UNKNOWN_PRODUCT/);
 });

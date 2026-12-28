@@ -139,7 +139,7 @@ export async function crewView(role) {
     info,
     topics: CREW_TOPICS,
     facts: {
-      prices: Object.entries(CATALOGUE).filter(([k]) => k.startsWith('original-')).map(([k, v]) => {
+      prices: Object.entries(CATALOGUE).filter(([k, v]) => k.startsWith('original-') && !v.offline).map(([k, v]) => {
         const g = Number(k.split('-')[1]); return { grams: g, name: SIZE_LABELS[g], cents: v.cents };
       }),
       flavours: Object.entries(FLAVOURS).map(([k, f]) => ({ key: k, label: f.label, soldOut: f.soldOut })),

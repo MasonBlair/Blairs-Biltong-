@@ -35,13 +35,22 @@ export const FS_REMINDER_DEFAULTS = [
   { id: 'chill-am', title: 'Fridge temperature check', kind: 'chiller', freq: 'daily', days: [1, 2, 3, 4, 5, 6, 7], time: '08:00', enabled: true },
   { id: 'chill-pm', title: 'Fridge temperature check (evening)', kind: 'chiller', freq: 'daily', days: [1, 2, 3, 4, 5, 6, 7], time: '17:00', enabled: false },
   { id: 'clean-chiller', title: 'Weekly chiller clean', kind: 'cleaning', freq: 'weekly', days: [1], time: '09:00', enabled: true },
-  { id: 'calib-month', title: 'Monthly calibration: thermometers and dryer', kind: 'calibration', freq: 'monthly', monthDay: 1, time: '09:00', enabled: true }
+  { id: 'calib-12wk', title: 'Thermometer checks (every 12 weeks)', kind: 'calibration', freq: '12weeks', days: [], monthDay: 1, time: '09:00', enabled: true }
 ];
+
+/** Reminders saved before 28 Dec 2026 still hold the old monthly calibration. Swap it for the 12-weekly one, keeping its on/off and time. */
+export function currentReminders(saved) {
+  if (!saved) return FS_REMINDER_DEFAULTS;
+  const next = FS_REMINDER_DEFAULTS.find(r => r.id === 'calib-12wk');
+  return saved.map(r => r.id === 'calib-month' ? { ...next, time: r.time || next.time, enabled: r.enabled } : r);
+}
 
 /* ------------------------------------------------------------------ schema */
 // Field types: text, area, num, tick (a box that should be ticked), choice,
 // time, info (worked out for you), slices (the 10-slice table), vslices (validation setup table), checklist.
 // `limit: { max: 'chillerMax' }` points at FS_DEFAULTS.limits.
+// `retired`: field no longer asked for. `added`: field that older records never had.
+// Both go through shownFields(), so a saved record always shows what was asked at the time.
 export const CLEAN_AREAS = [
   'Benches, boards, knives, slicer, containers',
   'Dehydrator racks, hooks, interior',
@@ -51,12 +60,15 @@ export const CLEAN_AREAS = [
   'Floors and general area'
 ];
 
+// `everyDays`: the longest gap allowed between checks (Biltong section 12).
+// `retired`: no longer offered, but kept so older records still read the same.
 export const CALIBRATION = [
   { id: 'scale-ref', label: 'Digital scales', check: 'Known reference mass', unit: 'g', reference: 1000, tol: { pct: 1 }, freq: 'Before each production session' },
   { id: 'scale-cert', label: 'Digital scales', check: 'Certified test weights', unit: 'g', reference: 1000, tol: { pct: 1 }, freq: 'Annually' },
-  { id: 'chiller-thermo', label: 'Chiller thermometer', check: 'Ice point (crushed ice + water)', unit: '°C', reference: 0, tol: { abs: 1 }, freq: 'Monthly' },
-  { id: 'probe-thermo', label: 'Probe thermometer', check: 'Ice point (crushed ice + water)', unit: '°C', reference: 0, tol: { abs: 1 }, freq: 'Monthly' },
-  { id: 'dryer-display', label: 'Dehydrator display', check: 'Against calibrated probe in chamber', unit: '°C', reference: null, tol: { abs: 2 }, freq: 'Monthly' }
+  { id: 'chiller-thermo', label: 'Chiller thermometer', check: 'Ice point (crushed ice + water)', unit: '°C', reference: 0, tol: { abs: 1 }, freq: 'At least every 12 weeks', everyDays: 84 },
+  { id: 'probe-thermo', label: 'Probe thermometer', check: 'Ice point (crushed ice + water)', unit: '°C', reference: 0, tol: { abs: 1 }, freq: 'At least every 12 weeks', everyDays: 84 },
+  { id: 'dryer-probe', label: 'InkBird probe (dryer)', check: 'Ice point (0 °C), or beside the checked food probe', unit: '°C', reference: null, tol: { abs: 2 }, freq: 'At least every 12 weeks', everyDays: 84 },
+  { id: 'dryer-display', label: 'Dehydrator display', check: 'Against calibrated probe in chamber', unit: '°C', reference: null, tol: { abs: 2 }, freq: 'Monthly', retired: true }
 ];
 
 export const BATCH_SECTIONS = [
@@ -106,10 +118,12 @@ export const BATCH_SECTIONS = [
     { k: 'dryerClean', type: 'tick', label: 'Dryer and drying space cleaned and sanitised', alsoLog: 'cleaning' },
     { k: 'samplesIn', type: 'tick', label: 'Sample slices loaded and identifiable' },
     { k: 'hung', type: 'tick', label: 'Hung, not touching' },
-    { k: 'settingC', type: 'num', label: 'Dryer setting', unit: '°C' }
+    { k: 'airC', type: 'num', label: 'Dryer air temperature (InkBird probe)', unit: '°C', dec: true, added: true },
+    { k: 'settingC', type: 'num', label: 'Dryer setting', unit: '°C', retired: true }
   ] },
   { key: 'drying_end', no: 7, title: 'Drying: finish', ccp: 'CCP 2', day: 'Drying', fields: [
     { k: 'hours', type: 'info', label: 'Total drying time (information only)' },
+    { k: 'midC', type: 'num', label: 'Mid-cycle air temperature (InkBird probe)', unit: '°C', dec: true, added: true },
     { k: 'midCheck', type: 'area', label: 'Mid-cycle check (what you saw)' }
   ] },
   { key: 'slices', no: 8, title: 'Sample slices and water activity', ccp: 'CCP 2 limit', day: 'Slicing and drying', note: '10 slices including the thickest. Raw weight at slicing, before marinating. Loss % = (raw − dry) ÷ raw × 100.', fields: [
@@ -158,7 +172,8 @@ export const LOG_FORMS = {
     { k: 'batchCode', type: 'text', label: 'Batch no.' },
     { k: 'product', type: 'choice', label: 'Product', options: ['Original', 'Dry Heat'] },
     { k: 'loadKg', type: 'num', label: 'Raw load in dryer', unit: 'kg', dec: true },
-    { k: 'settingC', type: 'num', label: 'Dryer setting', unit: '°C', dec: true },
+    { k: 'airC', type: 'num', label: 'Dryer air temperature (InkBird probe)', unit: '°C', dec: true, added: true },
+    { k: 'settingC', type: 'num', label: 'Dryer setting', unit: '°C', dec: true, retired: true },
     { k: 'scaleRead', type: 'num', label: '500 g check weight reads', unit: 'g', dec: true },
     { k: 'dryStart', type: 'datetime', label: 'Into the dryer' },
     { k: 'dryEnd', type: 'datetime', label: 'Off the dryer' },
@@ -182,6 +197,10 @@ export const LOG_FORMS = {
     { k: 'closed', type: 'tick', label: 'Closed: product decided and cause dealt with', optional: true }
   ] }
 };
+
+/** The fields a saved record should show: what was asked when it was made, nothing newer. */
+export const shownFields = (fields, data) => fields.filter(f =>
+  f.retired ? data?.[f.k] != null && data[f.k] !== '' : f.added ? !data || f.k in data : true);
 
 /** Spice blend per kg for a flavour. */
 export function spicePerKg(recipe, flavour) {
@@ -379,11 +398,34 @@ function lastSlot(r, now) {
   return null;
 }
 
+/**
+ * 12-weekly reminder: due once anything it covers has gone 84 days without a
+ * check (or was never checked). For calibration that is each thermometer, so
+ * checking the scales doesn't count. "Not done" quietens it for a week.
+ */
+const DAY = 864e5, TWELVE_WEEKS = 84;
+function due12Weeks(r, records, now) {
+  if (records.some(x => x.kind === 'skip' && x.data?.reminderId === r.id && now - new Date(x.at) < 7 * DAY)) return null;
+  const items = r.kind === 'calibration' ? CALIBRATION.filter(c => c.everyDays && !c.retired) : [null];
+  let since = null;
+  for (const it of items) {
+    const last = Math.max(0, ...records.filter(x => x.kind === r.kind && (!it || x.data?.equipment === it.id)).map(x => +new Date(x.at)));
+    const at = last ? new Date(last + (it?.everyDays ?? TWELVE_WEEKS) * DAY) : now;
+    if (at <= now && (!since || at < since)) since = at;
+  }
+  return since;
+}
+
 /** Which reminders are due right now, given recent records. */
 export function dueReminders(reminders, records, now = new Date()) {
   const out = [];
   for (const r of reminders || []) {
     if (!r.enabled) continue;
+    if (r.freq === '12weeks') {
+      const since = due12Weeks(r, records, now);
+      if (since) out.push({ id: r.id, title: r.title, kind: r.kind, since: since.toISOString(), late: Math.round((now - since) / 60000) });
+      continue;
+    }
     const slot = lastSlot(r, now);
     if (!slot) continue;
     // Counts if logged from 3 hours before the reminder (daily) or any time that day (weekly/monthly).
@@ -418,10 +460,10 @@ export function releaseChecks(S, openCorrective) {
   ];
 }
 
-/** Reminders scheduled for today (NZ), for the morning email. */
+/** Reminders scheduled for today (NZ), for the morning email. 12-weekly ones show in the app instead, once they fall due. */
 export function todaysReminders(reminders, now = new Date()) {
   const { ymd, wd } = nzParts(now);
   const dom = Number(ymd.slice(8));
-  return (reminders || []).filter(r => r.enabled && (r.freq === 'monthly' ? dom === Number(r.monthDay || 1) : (r.days || []).includes(wd)))
+  return (reminders || []).filter(r => r.enabled && r.freq !== '12weeks' && (r.freq === 'monthly' ? dom === Number(r.monthDay || 1) : (r.days || []).includes(wd)))
     .sort((a, b) => a.time.localeCompare(b.time)).map(r => ({ title: r.title, time: r.time }));
 }

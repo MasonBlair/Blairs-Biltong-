@@ -49,6 +49,7 @@ export function buildSessionPayload(items, siteUrl, rawCode, opts = {}) {
     if (!Object.prototype.hasOwnProperty.call(CATALOGUE, id)) {
       throw new Error(`UNKNOWN_PRODUCT:${id}`);
     }
+    if (CATALOGUE[id].offline) throw new Error(`SOLD_OUT:${id}`);   // never sold online, live stock or not
     if (CATALOGUE[id].soldOut && !opts.liveStock) throw new Error(`SOLD_OUT:${id}`);
     const qty = Math.floor(Number(raw.qty));
     if (!Number.isFinite(qty) || qty < 1) throw new Error(`BAD_QUANTITY:${id}`);

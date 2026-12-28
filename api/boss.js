@@ -295,12 +295,13 @@ function buildAlerts({ today, products, batches, supplies, settings, numbers, sa
   if (!settings.live) out.push({ key: 'notlive', level: 'info', tab: 'stock', text: 'Shop isn’t using these numbers yet. Do a stocktake, then turn on live stock in Settings.' });
   // A whole flavour out gets one line, not one per bag size.
   const flavourOut = {};
-  for (const p of products) flavourOut[p.flavour] = (flavourOut[p.flavour] ?? true) && (p.hidden || p.onHand <= 0);
+  for (const p of products) if (!CATALOGUE[p.sku].offline) flavourOut[p.flavour] = (flavourOut[p.flavour] ?? true) && (p.hidden || p.onHand <= 0);
   for (const [f, out_] of Object.entries(flavourOut)) {
     if (out_ && settings.live) out.push({ key: `soldout:${f}`, level: 'warn', tab: 'stock', text: `${meta.FLAVOURS[f]?.label || f} is sold out in every size.` });
   }
   for (const p of products) {
     if (p.hidden) continue;
+    if (CATALOGUE[p.sku].offline && p.onHand === 0) continue;   // not a regular line: none in stock is normal
     if (p.onHand < 0) out.push({ key: `neg:${p.sku}`, level: 'bad', tab: 'stock', text: `${p.label} shows ${p.onHand}. Do a stocktake to fix the count.` });
     else if (p.onHand === 0 && settings.live && !flavourOut[p.flavour]) out.push({ key: `out:${p.sku}`, level: 'bad', tab: 'stock', text: `${p.label} is sold out on the shop.` });
     else if (p.onHand <= p.lowAt && !(flavourOut[p.flavour] && settings.live)) out.push({ key: `low:${p.sku}`, level: 'warn', tab: 'stock', text: `${p.label}: ${p.onHand} left.` });
@@ -547,7 +548,7 @@ const ACTIONS = {
     const vals = [name, ['packaging', 'ingredient', 'other'].includes(b.category) ? b.category : 'other',
       clean(b.unit, 20) || 'each', num(b.reorderAt), num(b.reorderQty),
       num(b.unitCost) == null ? null : num(b.unitCost) * 100, clean(b.supplier, 120),
-      ['bag-50', 'bag-100', 'bag-200', 'bag-100+', 'bag-any', 'raw-kg'].includes(b.autoUse) ? b.autoUse : null,
+      ['bag-50', 'bag-100', 'bag-200', 'bag-500', 'bag-100+', 'bag-any', 'raw-kg'].includes(b.autoUse) ? b.autoUse : null,
       num(b.usePer) ?? 1];
     if (b.id) {
       await c.query(`UPDATE supplies SET name=$2, category=$3, unit=$4, reorder_at=$5, reorder_qty=$6, cost_cents=$7,

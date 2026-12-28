@@ -37,7 +37,7 @@ export const LABEL_DEFAULTS = {
     }
   },
   // Label stock for each bag size, in mm (width × height). Oct 2026: 50 g on 50 × 80, 100 g and 200 g on 70 × 100.
-  sizes: { 50: { w: 50, h: 80 }, 100: { w: 70, h: 100 }, 200: { w: 70, h: 100 } },
+  sizes: { 50: { w: 50, h: 80 }, 100: { w: 70, h: 100 }, 200: { w: 70, h: 100 }, 500: { w: 70, h: 100 } },
   dpi: 203,          // most Fomemo / small thermal printers
   bolder: true,      // thicken text slightly for thermal printing
   spares: 2          // extra labels per size for misprints

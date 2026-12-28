@@ -32,15 +32,15 @@ test('single pack charges flat shipping', () => {
   assert.strictEqual(p.line_items.length, 1);
 });
 
-test('seven packs still under the free-shipping threshold', () => {
-  const p = buildSessionPayload([{ id: 'original-50', qty: 7 }], SITE);
-  assert.strictEqual(subtotalOf(p), 5250);
+test('ten packs ($75) still under the $80 free-shipping threshold', () => {
+  const p = buildSessionPayload([{ id: 'original-50', qty: 10 }], SITE);
+  assert.strictEqual(subtotalOf(p), 7500);
   assert.strictEqual(shippingOf(p), 750);
 });
 
-test('eight packs ($60) unlocks free shipping', () => {
-  const p = buildSessionPayload([{ id: 'original-50', qty: 8 }], SITE);
-  assert.strictEqual(subtotalOf(p), 6000);
+test('eleven packs ($82.50) unlocks free shipping', () => {
+  const p = buildSessionPayload([{ id: 'original-50', qty: 11 }], SITE);
+  assert.strictEqual(subtotalOf(p), 8250);
   assert.strictEqual(shippingOf(p), 0);
   assert.strictEqual(p.shipping_options[0].shipping_rate_data.display_name, 'Free shipping');
 });

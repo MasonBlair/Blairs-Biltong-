@@ -32,7 +32,7 @@ Short answer: yes, but not urgently. Your current setup (pick quantity → click
 
 What you're missing, in rough order of how much it'll bite you:
 
-- **Shipping address.** Payment Links can collect one, but you can't vary the rate — no "free shipping over $60", no different North/South Island rate.
+- **Shipping address.** Payment Links can collect one, but you can't vary the rate — no "free shipping over $80", no different North/South Island rate.
 - **Mixed carts.** One link per quantity means you need a separate link for every combination once you have more than one flavour. This becomes unmanageable fast.
 - **Discount codes.** Hard to run a "FRIENDS20" launch promo cleanly.
 - **Order data.** Checkout Sessions give you line items you can read programmatically — useful when you want a packing slip or an order email.

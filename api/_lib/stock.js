@@ -16,11 +16,11 @@ import { sendMail, wrapEmail, esc, mailReady } from './mail.js';
 
 export { hasDb };
 
-export const OUT_REASONS = ['online', 'honesty', 'pickup', 'wholesale', 'sample', 'waste', 'staff', 'correction'];
+export const OUT_REASONS = ['online', 'honesty', 'pickup', 'wholesale', 'rfk', 'sample', 'waste', 'staff', 'correction'];
 export const IN_REASONS = ['packed', 'return', 'correction'];
 export const REASON_LABELS = {
   packed: 'Packed', online: 'Online order', honesty: 'Honesty box', pickup: 'Picked up / paid in person',
-  wholesale: 'Wholesale', sample: 'Sample / giveaway', waste: 'Wastage', staff: 'Eaten / staff',
+  wholesale: 'Wholesale', rfk: 'Real Food Kitchen', sample: 'Sample / giveaway', waste: 'Wastage', staff: 'Eaten / staff',
   return: 'Returned', correction: 'Correction', stocktake: 'Stocktake'
 };
 

@@ -104,8 +104,62 @@ export async function saveRecord(c, b, fail) {
     const kg = Number(data.trimmedKg);
     if (kg > 0 && kg < 200) await c.query('UPDATE batches SET raw_kg = $2 WHERE id = $1', [batchId, kg]);
   }
+  // Fridge temperatures and cleaning done during a batch go into the daily logs too,
+  // so they're only entered once and count towards the reminders.
+  let linked = [];
+  if (kind === 'batch') linked = await syncBatchLogs(c, { batchId, section, data, at, initials, s });
   // A chiller reading over the limit while a batch is marinating affects that batch.
-  return { id: row.id, pass: result.pass, fails: result.fails, notes: result.notes, missing: result.missing, derived: result.derived };
+  return { id: row.id, linked, pass: result.pass, fails: result.fails, notes: result.notes, missing: result.missing, derived: result.derived };
+}
+
+/* ------------------------------------------------- batch record → daily logs */
+// Which batch sections carry a fridge reading or cleaning, and where they land in the logs.
+const BATCH_TO_CHILLER = { receiving: 'Into chiller', marinate_start: 'Marinating start', marinate_end: 'Marinating finish' };
+const BATCH_TO_CLEANING = {
+  slicing: { tick: 'sanitised', areas: ['Benches, boards, knives, slicer, containers'], label: 'Trimming and slicing' },
+  drying_start: { tick: 'dryerClean', areas: ['Dehydrator racks, hooks, interior', 'Drying space'], label: 'Drying start' },
+  packing: { tick: 'bench', areas: ['Benches, boards, knives, slicer, containers'], label: 'Packing' }
+};
+
+async function syncBatchLogs(c, { batchId, section, data, at, initials, s }) {
+  const chill = BATCH_TO_CHILLER[section], clean = BATCH_TO_CLEANING[section];
+  if (!chill && !clean) return [];
+  const { rows: [bt] } = await c.query('SELECT code FROM batches WHERE id = $1', [batchId]);
+  const from = { batchId, section, code: bt?.code || '', step: chill || clean.label };
+  // Re-saving the section replaces what it put in the logs last time.
+  const { rows: old } = await c.query(`SELECT id, kind FROM fs_records WHERE kind IN ('chiller','cleaning') AND ${CUR}
+                                        AND (data->'fromBatch'->>'batchId')::int = $1 AND data->'fromBatch'->>'section' = $2`, [batchId, section]);
+  const out = [];
+  const put = async (kind, d) => {
+    const prev = old.find(o => o.kind === kind);
+    const res = evaluate(kind, null, d, at, s, {});
+    if (prev) await c.query(`UPDATE fs_records SET superseded = true WHERE id = $1`, [prev.id]);
+    const { rows: [r] } = await c.query(
+      `INSERT INTO fs_records (kind, at, data, pass, result, initials, replaces, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [kind, at, JSON.stringify(d), res.pass, JSON.stringify({ fails: res.fails, notes: res.notes, missing: [], derived: res.derived }),
+        initials, prev?.id || null, prev ? 'Batch record updated' : null]);
+    out.push(kind);
+    return r.id;
+  };
+  const drop = async kind => { const prev = old.find(o => o.kind === kind); if (prev) await c.query(`UPDATE fs_records SET void = true, reason = 'Removed from the batch record' WHERE id = $1`, [prev.id]); };
+
+  if (chill) {
+    const v = data.chillerC;
+    if (v === '' || v == null || !Number.isFinite(Number(v))) await drop('chiller');
+    else {
+      const over = Number(v) > Number(s.limits.chillerMax);
+      await put('chiller', { unit: s.units[0] || 'Chiller', readingC: Number(v), fromBatch: from,
+        action: over ? `Over the limit during batch ${from.code} (${chill}). See that batch record and its corrective action.` : '' });
+    }
+  }
+  if (clean) {
+    if (data[clean.tick] !== true) await drop('cleaning');
+    else {
+      const { rows: [lastClean] } = await c.query(`SELECT data->>'product' AS product FROM fs_records WHERE kind = 'cleaning' AND ${CUR} AND data->>'product' <> '' ORDER BY at DESC LIMIT 1`);
+      await put('cleaning', { areas: Object.fromEntries(clean.areas.map(a => [a, { cleaned: true, sanitised: true }])), product: lastClean?.product || '', fromBatch: from });
+    }
+  }
+  return out;
 }
 
 export async function voidRecord(c, b, fail) {
@@ -113,6 +167,9 @@ export async function voidRecord(c, b, fail) {
   if (!reason) fail('Say why it’s being removed');
   const { rowCount } = await c.query(`UPDATE fs_records SET void = true, reason = $2 WHERE id = $1 AND ${CUR}`, [Number(b.id), reason.slice(0, 300)]);
   if (!rowCount) fail('Already changed');
+  const { rows: [r] } = await c.query(`SELECT kind, batch_id, section FROM fs_records WHERE id = $1`, [Number(b.id)]);
+  if (r?.kind === 'batch') await c.query(`UPDATE fs_records SET void = true, reason = $3 WHERE kind IN ('chiller','cleaning') AND ${CUR}
+      AND (data->'fromBatch'->>'batchId')::int = $1 AND data->'fromBatch'->>'section' = $2`, [r.batch_id, r.section, 'Batch record entry removed: ' + reason.slice(0, 250)]);
   return { msg: 'Marked as not valid. It’s kept in the history.' };
 }
 
@@ -306,32 +363,52 @@ export async function printHtml(from, to) {
       ${chain.map(p => `<div class="old">${esc(nzTime(p.created_at))} · ${esc(p.initials)} · ${oldValues(p)}</div>`).join('')}</div>`;
   };
 
-  // Batch records
+  // Batch records: one compact block per batch (roughly a page). Each section is one row:
+  // what was recorded on the left, when / who / result on the right.
+  const LEGACY = { tubBefore: ['Spice tub before', 'g'], tubAfter: ['Spice tub after', 'g'], seasonedKg: ['Meat seasoned', 'kg'] };
+  const inlineVals = (sec, r) => {
+    const ticks = [], vals = [];
+    for (const f of sec.fields) {
+      if (f.type === 'slices') continue;
+      const v = f.type === 'info' ? r.result?.derived?.[f.k] : r.data?.[f.k];
+      if (f.type === 'tick') { ticks.push(v === true ? `<span class="tk">✓ ${esc(f.label)}</span>` : `<span class="tk no">✗ ${esc(f.label)}</span>`); continue; }
+      if (v === undefined || v === null || v === '') { if (f.type !== 'info') vals.push(`<span class="v">${esc(f.label)} <span class="dim">—</span></span>`); continue; }
+      vals.push(`<span class="v">${esc(f.label)} <b>${esc(v)}${f.unit && f.type !== 'info' ? ' ' + esc(f.unit) : ''}</b></span>`);
+    }
+    for (const [k, [label, unit]] of Object.entries(LEGACY)) {
+      const v = r.data?.[k];
+      if (sec.key === 'spice' && v != null && v !== '') vals.push(`<span class="v">${esc(label)} <b>${esc(v)} ${unit}</b></span>`);
+    }
+    return vals.join('') + (ticks.length ? `<div class="ticks">${ticks.join('')}</div>` : '');
+  };
+  const sliceGrid = r => {
+    const sl = r.result?.derived?.slices || [];
+    if (!sl.length) return '';
+    const cell = (x, k) => x[k] ?? '';
+    return `<table class="sg"><tr><th>Slice</th>${sl.map(x => `<th>${x.no}</th>`).join('')}</tr>
+      <tr><td>Thick mm</td>${sl.map(x => `<td>${cell(x, 'thick')}</td>`).join('')}</tr>
+      <tr><td>Raw g</td>${sl.map(x => `<td>${cell(x, 'raw')}</td>`).join('')}</tr>
+      <tr><td>Dry g</td>${sl.map(x => `<td>${cell(x, 'dry')}</td>`).join('')}</tr>
+      <tr><td>Loss %</td>${sl.map(x => `<td>${cell(x, 'loss')}</td>`).join('')}</tr>
+      <tr><td>Pass</td>${sl.map(x => `<td>${x.pass == null ? '' : x.pass ? '✓' : '<b class="no">✗</b>'}</td>`).join('')}</tr></table>`;
+  };
   const batchIds = [...new Set(current.filter(r => r.kind === 'batch').map(r => r.batch_id))];
   let html = '';
   for (const id of batchIds) {
     const rs = current.filter(r => r.kind === 'batch' && r.batch_id === id);
-    const b = rs[0];
-    html += `<section class="batch"><h2>Batch record · ${esc(b.code)} · ${esc(b.flavour === 'dryheat' ? 'Dry Heat' : 'Original')} · ${esc(b.raw_kg)} kg raw</h2>`;
+    const b = rs[0], rel = rs.find(x => x.section === 'release');
+    html += `<section class="batch"><h2>Batch record · ${esc(b.code)} · ${esc(b.flavour === 'dryheat' ? 'Dry Heat' : 'Original')} · ${esc(b.raw_kg)} kg raw
+      <span class="h2r">${rel ? `Released ${esc(nzTime(rel.at))} · ${esc(rel.initials || '')}` : 'Not released'}</span></h2><table class="rec">`;
     for (const sec of BATCH_SECTIONS) {
       const r = rs.find(x => x.section === sec.key);
-      html += `<div class="sec"><h3>${sec.no}. ${esc(sec.title)}${sec.ccp ? ` <span class="ccp">${esc(sec.ccp)}</span>` : ''}</h3>`;
-      if (!r) { html += `<p class="dim">Not recorded.</p></div>`; continue; }
-      html += `<p class="meta">${esc(nzTime(r.at))} · ${esc(r.initials || '')} · ${resultLine(r)}</p>`;
-      if (sec.key === 'release') {
-        html += `<table>${(r.result?.derived?.checks || []).map(c => `<tr><td>${esc(c.label)}</td><td>${c.ok ? '✓' : '✗'}</td></tr>`).join('')}
-          <tr><td><b>Released for sale</b></td><td><b>${esc(r.initials)} · ${esc(nzTime(r.at))}</b></td></tr></table>`;
-      } else {
-        html += `<table>${sec.fields.filter(f => f.type !== 'slices').map(f => `<tr><td>${esc(f.label)}</td><td>${fieldValue(f, r.data[f.k], r.result?.derived)}</td></tr>`).join('')}</table>`;
-        if (sec.key === 'slices') {
-          const sl = r.result?.derived?.slices || [];
-          html += `<table class="grid"><tr><th>Slice</th><th>Thick mm</th><th>Raw g</th><th>Dry g</th><th>Loss %</th><th>Pass</th></tr>${sl.map(x =>
-            `<tr><td>${x.no}</td><td>${x.thick ?? ''}</td><td>${x.raw ?? ''}</td><td>${x.dry ?? ''}</td><td>${x.loss ?? ''}</td><td>${x.pass == null ? '' : x.pass ? '✓' : '<b class="no">✗</b>'}</td></tr>`).join('')}</table>`;
-        }
-      }
-      html += edits(r) + `</div>`;
+      const name = `<td class="sn">${sec.no}. ${esc(sec.title)}${sec.ccp ? ` <span class="ccp">${esc(sec.ccp)}</span>` : ''}</td>`;
+      if (!r) { html += `<tr>${name}<td class="dim">Not recorded</td><td class="wh"></td></tr>`; continue; }
+      let body;
+      if (sec.key === 'release') body = `<div class="ticks">${(r.result?.derived?.checks || []).map(c => `<span class="tk${c.ok ? '' : ' no'}">${c.ok ? '✓' : '✗'} ${esc(c.label)}</span>`).join('')}</div>`;
+      else body = inlineVals(sec, r) + (sec.key === 'slices' ? sliceGrid(r) : '');
+      html += `<tr>${name}<td>${body}${edits(r)}</td><td class="wh">${esc(nzTime(r.at))} · ${esc(r.initials || '')}<br>${resultLine(r)}</td></tr>`;
     }
-    html += `</section>`;
+    html += `</table></section>`;
   }
 
   const table = (title, kind, head, row) => {
@@ -339,11 +416,11 @@ export async function printHtml(from, to) {
     return `<section><h2>${title}</h2>${rs.length ? `<table class="grid"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rs.map(r => `<tr>${row(r).map(c => `<td>${c}</td>`).join('')}</tr>${prevChain(r).length ? `<tr><td colspan="${head.length}">${edits(r)}</td></tr>` : ''}`).join('')}</table>` : '<p class="dim">No entries in this period.</p>'}</section>`;
   };
   html += table('Chiller temperature log', 'chiller', ['Date and time', 'Fridge', 'Reading', 'Result', 'Action', 'Initials'],
-    r => [esc(nzTime(r.at)), esc(r.data.unit || ''), esc(r.data.readingC) + ' °C', resultLine(r), esc(r.data.action || ''), esc(r.initials || '')]);
+    r => [esc(nzTime(r.at)), esc(r.data.unit || '') + (r.data.fromBatch ? `<br><span class="dim">Batch ${esc(r.data.fromBatch.code)} · ${esc(r.data.fromBatch.step)}</span>` : ''), esc(r.data.readingC) + ' °C', resultLine(r), esc(r.data.action || ''), esc(r.initials || '')]);
   html += table('Cleaning and sanitising log', 'cleaning', ['Date and time', 'Area or equipment', 'Cleaned', 'Sanitised', 'Product', 'Initials'],
     r => {
       const a = Object.entries(r.data.areas || {}).filter(([, v]) => v?.cleaned || v?.sanitised);
-      return [esc(nzTime(r.at)), a.map(([k]) => esc(k)).join('<br>'), a.map(([, v]) => v.cleaned ? '✓' : '✗').join('<br>'), a.map(([, v]) => v.sanitised ? '✓' : '✗').join('<br>'), esc(r.data.product || ''), esc(r.initials || '')];
+      return [esc(nzTime(r.at)), a.map(([k]) => esc(k)).join('<br>'), a.map(([, v]) => v.cleaned ? '✓' : '✗').join('<br>'), a.map(([, v]) => v.sanitised ? '✓' : '✗').join('<br>'), esc(r.data.product || '') + (r.data.fromBatch ? `<br><span class="dim">Batch ${esc(r.data.fromBatch.code)} · ${esc(r.data.fromBatch.step)}</span>` : ''), esc(r.initials || '')];
     });
   html += table('Calibration log', 'calibration', ['Date and time', 'Equipment', 'Check', 'Reference', 'Reading', 'Result', 'Action', 'Initials'],
     r => { const e = CALIBRATION.find(c => c.id === r.data.equipment) || {}; return [esc(nzTime(r.at)), esc(e.label || ''), esc(e.check || ''), esc(r.data.reference) + ' ' + esc(e.unit || ''), esc(r.data.reading) + ' ' + esc(e.unit || ''), resultLine(r), esc(r.data.action || ''), esc(r.initials || '')]; });
@@ -351,7 +428,7 @@ export async function printHtml(from, to) {
   if (vals.length) html += `<section><h2>Water activity validation (setup) records</h2>${vals.map(r => {
     const v = r.result?.derived?.validation || { rows: [] };
     return `<div class="sec"><p class="meta">${esc(nzTime(r.at))} · ${esc(r.initials || '')} · ${resultLine(r)}</p>
-      <table>${LOG_FORMS.validation.fields.filter(f => f.type !== 'vslices').map(f => `<tr><td>${esc(f.label)}</td><td>${esc(r.data[f.k] ?? '—')}${f.unit && r.data[f.k] != null ? ' ' + esc(f.unit) : ''}</td></tr>`).join('')}
+      <table>${LOG_FORMS.validation.fields.filter(f => f.type !== 'vslices').map(f => `<tr><td>${esc(f.label)}</td><td>${esc((f.type === 'datetime' || f.type === 'date') && r.data[f.k] ? String(r.data[f.k]).replace('T', ' ') : r.data[f.k] ?? '—')}${f.unit && r.data[f.k] != null ? ' ' + esc(f.unit) : ''}</td></tr>`).join('')}
       <tr><td><b>Release threshold</b></td><td><b>${v.threshold != null ? esc(v.threshold) + '% weight loss, slices up to ' + esc(v.appliesToMm ?? '—') + ' mm' : 'Not set'}</b></td></tr></table>
       <table class="grid"><tr><th>Slice</th><th>Position</th><th>Thick mm</th><th>Raw g</th><th>Dry g</th><th>Loss g</th><th>Loss %</th><th>Rank</th><th>Lab</th><th>aw</th></tr>${v.rows.map(x =>
         `<tr><td>${x.no}</td><td>${esc(x.pos)}</td><td>${x.thick ?? ''}</td><td>${x.raw ?? ''}</td><td>${x.dry ?? ''}</td><td>${x.lossG ?? ''}</td><td>${x.loss ?? ''}</td><td>${x.rank ?? ''}</td><td>${x.lab ? '✓' : ''}</td><td>${x.aw ?? ''}</td></tr>`).join('')}</table>${edits(r)}</div>`;
@@ -374,9 +451,14 @@ table{width:100%;border-collapse:collapse;margin:4px 0}td,th{border:1px solid #d
 th{background:#f2ece1;font-size:11px;text-transform:uppercase;letter-spacing:.06em}td:first-child{width:42%}table.grid td:first-child{width:auto}
 .meta{margin:2px 0 4px;color:#5a4a38}.ok{color:#3d6a37;font-weight:bold}.bad,.no{color:#9a3324;font-weight:bold}.warn{color:#9a6114;font-weight:bold}.dim{color:#8a7a66}
 .edit{margin:6px 0;padding:6px 8px;background:#fdf6e9;border-left:3px solid #b9873c;font-size:12px}.old{color:#6b5b49;text-decoration:line-through;margin-top:3px;word-break:break-all}
-.sec{break-inside:avoid}section.batch{break-before:page}section.batch:first-of-type{break-before:auto}
+.sec{break-inside:avoid}table.rec tr{break-inside:avoid}h2{break-after:avoid}
+table.rec{font-size:11.5px}table.rec td{padding:3px 6px}table.rec td:first-child{width:auto}
+td.sn{width:17%!important;font-weight:bold}td.wh{width:19%;font-size:10.5px;color:#5a4a38}
+.v{display:inline-block;margin:0 12px 1px 0}.ticks{margin-top:1px}.tk{display:inline-block;margin:0 10px 0 0;color:#3d6a37}.tk.no{color:#9a3324;font-weight:bold}
+.h2r{float:right;font-weight:normal;font-size:12px;opacity:.85}
+table.sg{margin:4px 0 0;font-size:10.5px}table.sg td,table.sg th{padding:1px 4px;text-align:center}table.sg td:first-child,table.sg th:first-child{text-align:left;width:auto;white-space:nowrap}
 .bar{position:sticky;top:0;background:#fff;padding:10px 0;display:flex;gap:8px}button{font:bold 13px Helvetica;padding:10px 16px;border:0;border-radius:6px;background:#b9873c;color:#150e07}
-@media print{.bar{display:none}body{padding:0}h2{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+@media print{@page{margin:12mm}.bar{display:none}body{padding:0;font-size:11.5px}h2{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body>
 <div class="bar"><button onclick="window.print()">Print or save as PDF</button></div>
 <header><h1>Blair's Biltong · Food safety records</h1>

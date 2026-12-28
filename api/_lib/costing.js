@@ -12,9 +12,9 @@ import { meta } from './stock.js';
 
 const SIZES = meta.SIZES;
 const BAG_SIZES = Object.keys(SIZES).map(Number);
-const SALE = ['online', 'honesty', 'pickup', 'wholesale'];
+const SALE = ['online', 'honesty', 'pickup', 'wholesale', 'rfk'];
 const GIVEN = ['sample', 'staff', 'waste'];
-export const CHANNEL_LABELS = { online: 'Website', pickup: 'In person', wholesale: 'Wholesale', honesty: 'Honesty box' };
+export const CHANNEL_LABELS = { online: 'Website', pickup: 'In person', wholesale: 'Wholesale', rfk: 'Real Food Kitchen', honesty: 'Honesty box' };
 
 // Stripe NZ domestic card rate, used only until Stripe reports the real fee.
 const feeGuess = cents => Math.round(cents * 0.027 + 30);

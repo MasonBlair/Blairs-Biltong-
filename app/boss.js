@@ -53,8 +53,20 @@ try { const t = sessionStorage.getItem('bb-tab-' + MODE); if (APP.tabs.includes(
   if (APP.tabs.includes(t)) { state.tab = t; for (const kv of h.slice(1)) { const [k, v] = kv.split('='); if (k === 'seg') state.stockSeg = v; if (k === 'oseg') state.ordersSeg = v; } }
   if (location.hash) history.replaceState(null, '', location.pathname); }
 
+// Never leaves a button stuck: offline, dropped connection or a hung request all come back as a normal error.
 async function api(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'x-dispatch-key': key, ...(opts.headers || {}) } });
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
+  let res;
+  try {
+    res = await fetch(path, { ...opts, signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-dispatch-key': key, ...(opts.headers || {}) } });
+  } catch (e) {
+    const error = e.name === 'AbortError'
+      ? 'That took too long. It may or may not have saved, so check before trying again.'
+      : navigator.onLine === false
+        ? 'No internet connection. Nothing was saved. Connect and try again.'
+        : 'Couldn’t reach the server. Check your connection and try again.';
+    return { status: 0, ok: false, offline: true, data: { error } };
+  } finally { clearTimeout(timer); }
   let data = {}; try { data = await res.json(); } catch {}
   return { status: res.status, ok: res.ok, data };
 }
@@ -776,8 +788,8 @@ function toast(text, bad, action) {
 /** Send a change, show the result, refresh the numbers. */
 async function act(body, { close = true, btn, errEl } = {}) {
   if (btn) btn.disabled = true;
-  const r = await post(body);
-  if (btn) btn.disabled = false;
+  let r;
+  try { r = await post(body); } finally { if (btn) btn.disabled = false; }
   if (!r.ok) { if (errEl) errEl.textContent = r.data.error || 'Couldn’t save that.'; else toast(r.data.error || 'Couldn’t save that.', true); return null; }
   if (close) closeSheet();
   toast(r.data.msg || 'Saved');

@@ -118,7 +118,7 @@ export async function economics({ batches, supplies, settings, avgYield }) {
     const estimate = !grams;
     if (estimate) {
       const expect = avgYield ? Number(b.raw_kg) * avgYield : Number(b.raw_kg) * 1000 * 0.45;
-      bags = { 50: 0, 100: Math.floor(expect / 100), 200: 0 };
+      bags = { ...Object.fromEntries(BAG_SIZES.map(g => [g, 0])), 100: Math.floor(expect / 100) };
       grams = bags[100] * 100;
     }
     const nBags = BAG_SIZES.reduce((a, g) => a + bags[g], 0);

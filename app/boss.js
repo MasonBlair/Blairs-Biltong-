@@ -43,7 +43,7 @@ const ICON = {
 };
 const STATUS = { marinating: 'Marinating', drying: 'Drying', ready: 'Ready to pack', packed: 'Packed', closed: 'Closed' };
 const STEP = { marinating: 0, drying: 1, ready: 2, packed: 3, closed: 3 };
-const AUTO_USE = { '': 'Not automatic', 'raw-kg': 'Per kg of raw meat', 'bag-50': 'Each 50 g bag', 'bag-100': 'Each 100 g bag', 'bag-200': 'Each 200 g bag', 'bag-100+': 'Each 100 g and 200 g bag', 'bag-any': 'Every bag' };
+const AUTO_USE = { '': 'Not automatic', 'raw-kg': 'Per kg of raw meat', 'bag-50': 'Each 50 g bag', 'bag-100': 'Each 100 g bag', 'bag-200': 'Each 200 g bag', 'bag-500': 'Each 500 g bag', 'bag-100+': 'Each bag of 100 g or more', 'bag-any': 'Every bag' };
 
 let key = '';
 try { key = localStorage.getItem('bb-dispatch') || ''; } catch {}
@@ -1250,9 +1250,12 @@ function limitFor(f) {
   const L = FS().limits; const k = f.limit.max ?? f.limit.min; const v = L[k];
   return v == null ? null : { max: f.limit.max ? v : null, min: f.limit.min ? v : null, strict: !!f.limit.strict };
 }
-function optionsFor(f) {
+// Same rule as shownFields() in api/_lib/safety.js: a saved record shows what was asked at the time.
+const shownFields = (fields, data) => fields.filter(f =>
+  f.retired ? data?.[f.k] != null && data[f.k] !== '' : f.added ? !data || f.k in data : true);
+function optionsFor(f, v) {
   if (f.options === 'units') return FS().units.map(u => [u, u]);
-  if (f.options === 'calibration') return state.safety.schema.calibration.map(c => [c.id, `${c.label}: ${c.check}`]);
+  if (f.options === 'calibration') return state.safety.schema.calibration.filter(c => !c.retired || c.id === v).map(c => [c.id, `${c.label}: ${c.check}`]);
   return f.options.map(o => [o, o]);
 }
 function fieldHtml(f, v) {
@@ -1269,7 +1272,7 @@ function fieldInner(f, v) {
     case 'date': return `<label class="f" for="${id}">${esc(f.label)}</label><input class="in" type="date" id="${id}" data-k="${f.k}" value="${esc(v ?? '')}">`;
     case 'info': return `<div class="info-row"><span class="muted">${esc(f.label)}</span><b data-info="${f.k}">—</b></div>`;
     case 'choice': {
-      const opts = optionsFor(f);
+      const opts = optionsFor(f, v);
       return `<label class="f">${esc(f.label)}</label><div class="choices" data-k="${f.k}" data-choice>${opts.map(([val, l]) => `<button type="button" data-v="${esc(val)}" aria-pressed="${String(v) === String(val)}">${esc(l)}</button>`).join('')}</div>`;
     }
     case 'tick': return `<button type="button" class="tick ${v === true ? 'on' : ''}" data-k="${f.k}" data-tick aria-pressed="${v === true}"><span class="box">${TICK}</span><span class="lbl">${esc(f.label)}${f.critical ? ' <span class="crit">Critical</span>' : ''}</span></button>`;
@@ -1454,6 +1457,8 @@ async function sheetFsForm(opts) {
       note += ` <button type="button" class="btn quiet sm" data-do="recipe" data-id="${batchId}" data-kg="${kgR}" style="padding:0;min-height:28px">Full recipe for ${n1(kgR)} kg ›</button>`;
     }
   } else { fields = sv.schema.logs[kind].fields; title = sv.schema.logs[kind].title; }
+  // Retired fields only come up when correcting a record that used them, so the value isn’t lost.
+  fields = fields.filter(f => !f.retired || (existing?.data?.[f.k] != null && existing.data[f.k] !== ''));
   const remember = sv.remember[section || kind] || {};
   const base = existing ? existing.data : { ...Object.fromEntries(fields.filter(f => f.remember && remember[f.k]).map(f => [f.k, remember[f.k]])), ...(opts.prefill || {}) };
   if (kind === 'chiller' && !base.unit) base.unit = FS().units[0];
@@ -1589,7 +1594,7 @@ async function sheetPaper(batchId) {
   const signed = x => x ? `<span class="pp-sig">${esc(x.initials || '')} · ${dt(x.at)} ${tm(x.at)}</span>` : '<span class="pp-sig">Not done yet</span>';
   const head = (no, title, x, ccp) => `<div class="pp-h"><span>${no}&nbsp;&nbsp;${esc(title)}${ccp ? ` <span class="crit">${ccp}</span>` : ''}</span>${signed(x)}</div>`;
   const fieldsOf = k => schema.find(x => x.key === k).fields;
-  const plain = (k, skip = []) => { const x = S[k]; return fieldsOf(k).filter(f => !['info', 'slices'].includes(f.type) && !skip.includes(f.k)).map(f => {
+  const plain = (k, skip = []) => { const x = S[k]; return shownFields(fieldsOf(k), x?.data).filter(f => !['info', 'slices'].includes(f.type) && !skip.includes(f.k)).map(f => {
     const v = x?.data?.[f.k]; const lim = f.limit ? L[f.limit.max] : null;
     return row(esc(f.label), val(f, v), lim != null && f.type === 'num' ? within(v, lim) : f.type === 'tick' && x ? v === true : undefined);
   }).join(''); };
@@ -1629,6 +1634,7 @@ async function sheetPaper(batchId) {
 
       ${head(5, 'Drying', S.drying_start || S.drying_end, 'CCP 2')}${plain('drying_start')}
       ${row('Start: date / time', S.drying_start ? `<b>${dt(S.drying_start.at)} · ${tm(S.drying_start.at)}</b>` : blank)}
+      ${S.drying_end && 'midC' in S.drying_end.data ? row('Mid-cycle air temperature', val({ unit: '°C' }, S.drying_end.data.midC)) : ''}
       ${row('Mid-cycle check', S.drying_end?.data?.midCheck ? `<b>${esc(S.drying_end.data.midCheck)}</b>` : blank)}
       ${row('Finish: date / time', S.drying_end ? `<b>${dt(S.drying_end.at)} · ${tm(S.drying_end.at)}</b>` : blank)}
       ${row('Total drying time', d('drying_end').hours ? `<b>${esc(d('drying_end').hours)}</b>` : blank)}
@@ -1643,7 +1649,7 @@ async function sheetPaper(batchId) {
 
       ${head(8, 'Packaging and labelling', S.packing)}${plain('packing')}
       ${row('Best before', b.best_before ? `<b>${dt(b.best_before + 'T12:00')}</b>` : blank)}
-      ${[50, 100, 200].map(g => row(`${g} g packs`, packed[g] ? `<b>${packed[g]}</b>` : blank)).join('')}
+      ${(state.data.sizes || []).map(z => z.grams).map(g => row(`${g} g packs`, packed[g] ? `<b>${packed[g]}</b>` : blank)).join('')}
       ${row('Packed date', b.packed_on ? `<b>${dt(b.packed_on + 'T12:00')}</b>` : blank)}
 
       ${head(9, 'Release', S.release)}
@@ -1662,7 +1668,7 @@ async function sheetFsRecord(id) {
   let r = state.safety.records.find(x => x.id === id);
   if (!r) { await loadSafety(); r = state.safety.records.find(x => x.id === id); }
   if (!r) { toast('Couldn’t find that record', true); return; }
-  const fields = r.kind === 'skip' ? [] : state.safety.schema.logs[r.kind].fields;
+  const fields = r.kind === 'skip' ? [] : shownFields(state.safety.schema.logs[r.kind].fields, r.data);
   const val = (f) => {
     const v = r.data[f.k];
     if (f.type === 'tick') return v ? '<b class="ok-t">Yes</b>' : '<b class="bad-t">No</b>';
@@ -1689,7 +1695,7 @@ async function sheetFsRecord(id) {
 function sheetFsReminders() {
   const s = FS();
   const list = JSON.parse(JSON.stringify(s.reminders));
-  const sched = r => r.freq === 'monthly' ? `Monthly on the ${r.monthDay}${['st', 'nd', 'rd'][((r.monthDay + 90) % 100 - 10) % 10 - 1] || 'th'} · ${r.time}`
+  const sched = r => r.freq === '12weeks' ? 'Every 12 weeks, from the last check' : r.freq === 'monthly' ? `Monthly on the ${r.monthDay}${['st', 'nd', 'rd'][((r.monthDay + 90) % 100 - 10) % 10 - 1] || 'th'} · ${r.time}`
     : `${r.days.length === 7 ? 'Every day' : r.days.map(d => DAYS[d - 1]).join(', ')} · ${r.time}`;
   const draw = () => {
     $('#shBody').innerHTML = `
@@ -1711,14 +1717,14 @@ function sheetFsReminders() {
     $('#shBody').innerHTML = `
       <label class="f">Name</label><input class="in" data-t value="${esc(r.title)}">
       <label class="f">What to log</label>${choiceHtml('kind', [['chiller', 'Fridge temp'], ['cleaning', 'Cleaning'], ['calibration', 'Calibration']], r.kind)}
-      <label class="f">How often</label>${choiceHtml('freq', [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']], r.freq)}
+      <label class="f">How often</label>${choiceHtml('freq', [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['12weeks', 'Every 12 weeks']], r.freq)}
       <div data-daysbox><label class="f">On these days</label><div class="choices days">${DAYS.map((d, k) => `<button type="button" data-day="${k + 1}" aria-pressed="${r.days.includes(k + 1)}">${d}</button>`).join('')}</div></div>
       <div data-mdbox><label class="f">Day of the month</label>${stepper('monthDay', r.monthDay || 1, 1)}</div>
       <label class="f">Time</label><input class="in" type="time" data-time value="${esc(r.time)}">
       <div class="btns mt2"><button class="btn sec2" data-back>Back</button><button class="btn" data-ok>Done</button></div>
       <button class="btn quiet full" data-del style="color:var(--bad)">Delete this reminder</button>`;
     const root = $('#shBody');
-    const sync = () => { const f = pick(root, 'freq'); $('[data-daysbox]', root).classList.toggle('hide', f === 'monthly'); $('[data-mdbox]', root).classList.toggle('hide', f !== 'monthly'); };
+    const sync = () => { const f = pick(root, 'freq'); $('[data-daysbox]', root).classList.toggle('hide', f === 'monthly' || f === '12weeks'); $('[data-mdbox]', root).classList.toggle('hide', f !== 'monthly'); };
     root.addEventListener('click', e => { const d = e.target.closest('[data-day]'); if (d) d.setAttribute('aria-pressed', d.getAttribute('aria-pressed') !== 'true'); setTimeout(sync); });
     sync();
     $('[data-back]', root).onclick = draw;
@@ -1726,7 +1732,7 @@ function sheetFsReminders() {
     $('[data-ok]', root).onclick = () => {
       Object.assign(r, { title: $('[data-t]', root).value.trim() || 'Check', kind: pick(root, 'kind'), freq: pick(root, 'freq'),
         days: $$('[data-day][aria-pressed="true"]', root).map(b => +b.dataset.day), monthDay: +$('[name=monthDay]', root).value || 1, time: $('[data-time]', root).value || '09:00' });
-      if (r.freq !== 'monthly' && !r.days.length) r.days = [1, 2, 3, 4, 5, 6, 7];
+      if (['daily', 'weekly'].includes(r.freq) && !r.days.length) r.days = [1, 2, 3, 4, 5, 6, 7];
       draw();
     };
   };
@@ -2573,7 +2579,7 @@ const rfkKey = () => `<div class="legend">${[['meat', 'To make'], ['labour', 'Yo
 
 function sheetPartner() {
   const P = state.partner?.partner || { name: 'Real Food Kitchen', contact: 'Chris', address: '793 Malaghans Road, Queenstown', prices: {}, terms: 7, gst: false };
-  const sizes = state.data.sizes || [{ grams: 50 }, { grams: 100 }, { grams: 200 }];
+  const sizes = state.data.sizes || [{ grams: 50 }, { grams: 100 }, { grams: 200 }, { grams: 500 }];
   openSheet(P.customerId ? 'Account and invoice details' : 'Set up Real Food Kitchen', `
     <label class="f">Business name</label><input class="in" data-f="name" value="${esc(P.name || '')}">
     <div class="grid2"><div><label class="f">Contact</label><input class="in" data-f="contact" value="${esc(P.contact || '')}"></div><div><label class="f">Email for invoices</label><input class="in" data-f="email" inputmode="email" value="${esc(P.email || '')}"></div></div>

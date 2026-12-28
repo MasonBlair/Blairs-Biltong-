@@ -144,7 +144,7 @@ export async function availability() {
   const have = await sellable();
   const items = {};
   for (const p of prods) {
-    if (!CATALOGUE[p.sku]) continue;
+    if (!CATALOGUE[p.sku] || CATALOGUE[p.sku].offline) continue;
     const n = have[p.sku] ?? 0;
     const available = s.live ? (!p.hidden && n > 0) : (!p.hidden && !CATALOGUE[p.sku].soldOut);
     items[p.sku] = { available, left: s.live && available && n <= s.showLeftUnder ? n : null };
@@ -228,7 +228,7 @@ export async function useSuppliesFor(c, { batchId, rawKg = 0, bags = {} }) {
     let used = 0;
     if (s.auto_use === 'raw-kg') used = rawKg * s.use_per;
     else if (s.auto_use === 'bag-any') used = Object.values(bags).reduce((a, b) => a + b, 0) * s.use_per;
-    else if (s.auto_use === 'bag-100+') used = ((bags[100] || 0) + (bags[200] || 0)) * s.use_per;
+    else if (s.auto_use === 'bag-100+') used = ((bags[100] || 0) + (bags[200] || 0) + (bags[500] || 0)) * s.use_per;
     else if (s.auto_use?.startsWith('bag-')) used = (bags[Number(s.auto_use.slice(4))] || 0) * s.use_per;
     if (used > 0) await moveSupply(c, { id: s.id, qty: -Math.round(used * 100) / 100, reason: rawKg ? 'batch' : 'packed', batchId });
   }
@@ -282,6 +282,7 @@ export async function checkAlerts() {
 
   for (const p of prods) {
     if (p.hidden || !CATALOGUE[p.sku]) continue;
+    if (CATALOGUE[p.sku].offline && have[p.sku] === 0) continue;   // not a regular line: none in stock is normal
     const low = have[p.sku] <= p.low_at;
     const key = 'p:' + p.sku;
     if (low) { next[key] = true; if (!flagged[key]) fresh.push(`${skuLabel(p.sku)}: ${have[p.sku]} bag${have[p.sku] === 1 ? '' : 's'} left`); }

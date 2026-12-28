@@ -33,7 +33,7 @@ const SUPPLIES = [
 export async function seed(c) {
   for (const sku of Object.keys(CATALOGUE)) {
     const [flavour, grams] = sku.split('-');
-    const low = { 50: 6, 100: 4, 200: 2 }[grams] ?? 4;
+    const low = { 50: 6, 100: 4, 200: 2, 500: 0 }[grams] ?? 4;
     await c.query(
       `INSERT INTO products (sku, flavour, grams, low_at) VALUES ($1,$2,$3,$4) ON CONFLICT (sku) DO NOTHING`,
       [sku, flavour, Number(grams), low]);

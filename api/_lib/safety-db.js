@@ -5,8 +5,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { q } from './db.js';
 import { getSettings, setSettings } from './stock.js';
 import {
-  FS_DEFAULTS, FS_REMINDER_DEFAULTS, BATCH_SECTIONS, LOG_FORMS, CALIBRATION, CLEAN_AREAS,
-  evaluate, dueReminders, batchProgress, releaseChecks, sliceResults, nzToDate
+  FS_DEFAULTS, BATCH_SECTIONS, LOG_FORMS, CALIBRATION, CLEAN_AREAS,
+  evaluate, dueReminders, currentReminders, shownFields, batchProgress, releaseChecks, sliceResults, nzToDate
 } from './safety.js';
 
 export const LOG_KINDS = ['chiller', 'cleaning', 'calibration', 'corrective', 'validation'];
@@ -19,7 +19,7 @@ export async function fsSettings(c) {
     limits: { ...FS_DEFAULTS.limits, ...(fs.limits || {}) },
     recipe: { ...FS_DEFAULTS.recipe, ...(fs.recipe || {}) },
     remindersOn: s.fsRemindersOn ?? true,
-    reminders: s.fsReminders || FS_REMINDER_DEFAULTS
+    reminders: currentReminders(s.fsReminders)
   };
 }
 
@@ -218,7 +218,7 @@ export async function saveFsSettings(c, b, fail) {
       id: String(r.id || 'r' + Date.now() + i).slice(0, 40),
       title: String(r.title || 'Check').slice(0, 60),
       kind: ['chiller', 'cleaning', 'calibration'].includes(r.kind) ? r.kind : 'chiller',
-      freq: ['daily', 'weekly', 'monthly'].includes(r.freq) ? r.freq : 'daily',
+      freq: ['daily', 'weekly', 'monthly', '12weeks'].includes(r.freq) ? r.freq : 'daily',
       days: (Array.isArray(r.days) ? r.days : []).map(Number).filter(d => d >= 1 && d <= 7),
       monthDay: Math.min(28, Math.max(1, Number(r.monthDay) || 1)),
       time: /^\d{2}:\d{2}$/.test(r.time) ? r.time : '09:00',
@@ -233,7 +233,7 @@ export async function saveFsSettings(c, b, fail) {
 /** What the dashboard needs: due reminders, open issues, batch progress. */
 export async function safetySummary(batchIds = []) {
   const s = await fsSettings();
-  const { rows: recent } = await q(`SELECT id, kind, at, data FROM fs_records WHERE at > now() - interval '35 days' AND ${CUR}`);
+  const { rows: recent } = await q(`SELECT id, kind, at, data FROM fs_records WHERE (at > now() - interval '35 days' OR (kind <> 'batch' AND at > now() - interval '90 days')) AND ${CUR}`);
   const due = s.remindersOn ? dueReminders(s.reminders, recent) : [];
   const { rows: oc } = await q(`SELECT id, batch_id, data, at FROM fs_records WHERE kind = 'corrective' AND ${CUR}
                                   AND COALESCE((data->>'closed')::boolean, false) = false ORDER BY at DESC`);
@@ -368,7 +368,7 @@ export async function printHtml(from, to) {
   const LEGACY = { tubBefore: ['Spice tub before', 'g'], tubAfter: ['Spice tub after', 'g'], seasonedKg: ['Meat seasoned', 'kg'] };
   const inlineVals = (sec, r) => {
     const ticks = [], vals = [];
-    for (const f of sec.fields) {
+    for (const f of shownFields(sec.fields, r.data)) {
       if (f.type === 'slices') continue;
       const v = f.type === 'info' ? r.result?.derived?.[f.k] : r.data?.[f.k];
       if (f.type === 'tick') { ticks.push(v === true ? `<span class="tk">✓ ${esc(f.label)}</span>` : `<span class="tk no">✗ ${esc(f.label)}</span>`); continue; }
@@ -428,7 +428,7 @@ export async function printHtml(from, to) {
   if (vals.length) html += `<section><h2>Water activity validation (setup) records</h2>${vals.map(r => {
     const v = r.result?.derived?.validation || { rows: [] };
     return `<div class="sec"><p class="meta">${esc(nzTime(r.at))} · ${esc(r.initials || '')} · ${resultLine(r)}</p>
-      <table>${LOG_FORMS.validation.fields.filter(f => f.type !== 'vslices').map(f => `<tr><td>${esc(f.label)}</td><td>${esc((f.type === 'datetime' || f.type === 'date') && r.data[f.k] ? String(r.data[f.k]).replace('T', ' ') : r.data[f.k] ?? '—')}${f.unit && r.data[f.k] != null ? ' ' + esc(f.unit) : ''}</td></tr>`).join('')}
+      <table>${shownFields(LOG_FORMS.validation.fields, r.data).filter(f => f.type !== 'vslices').map(f => `<tr><td>${esc(f.label)}</td><td>${esc((f.type === 'datetime' || f.type === 'date') && r.data[f.k] ? String(r.data[f.k]).replace('T', ' ') : r.data[f.k] ?? '—')}${f.unit && r.data[f.k] != null ? ' ' + esc(f.unit) : ''}</td></tr>`).join('')}
       <tr><td><b>Release threshold</b></td><td><b>${v.threshold != null ? esc(v.threshold) + '% weight loss, slices up to ' + esc(v.appliesToMm ?? '—') + ' mm' : 'Not set'}</b></td></tr></table>
       <table class="grid"><tr><th>Slice</th><th>Position</th><th>Thick mm</th><th>Raw g</th><th>Dry g</th><th>Loss g</th><th>Loss %</th><th>Rank</th><th>Lab</th><th>aw</th></tr>${v.rows.map(x =>
         `<tr><td>${x.no}</td><td>${esc(x.pos)}</td><td>${x.thick ?? ''}</td><td>${x.raw ?? ''}</td><td>${x.dry ?? ''}</td><td>${x.lossG ?? ''}</td><td>${x.loss ?? ''}</td><td>${x.rank ?? ''}</td><td>${x.lab ? '✓' : ''}</td><td>${x.aw ?? ''}</td></tr>`).join('')}</table>${edits(r)}</div>`;

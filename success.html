@@ -28,20 +28,39 @@ a.btn:hover{background:#d4a556}
 <body>
 <main>
   <img class="logo" src="assets/blairs-logo.png" alt="Blair's Biltong">
-  <h1>Order confirmed</h1>
+  <h1 id="title">Order confirmed</h1>
   <div class="rule"></div>
-  <p>Thanks for the order — proper legend. A confirmation email is on its way to you.</p>
+  <p id="thanks">Thanks for the order — proper legend. A confirmation email is on its way to you.</p>
   <p id="fulfilMsg">We hand pack every order in Queenstown. Yours will be on its way within one to two business days.</p>
-  <a class="btn" href="/">Back to the shop</a>
+  <a class="btn" id="back" href="/">Back to the shop</a>
   <div class="ref" id="ref"></div>
 </main>
 <script>
-  // The order went through, so the saved cart is stale — clear it or the items
-  // reappear next time they open the shop.
-  try { localStorage.removeItem('bb_cart_v1'); } catch {}
-
   const params = new URLSearchParams(location.search);
   const id = params.get('session_id');
+
+  // The order went through, so the saved cart is stale — clear it or the items
+  // reappear next time they open the shop.
+  const clearCart = () => { try { localStorage.removeItem('bb_cart_v1'); } catch {} };
+
+  // Stripe's own page only sends people here after paying. The on-site checkout
+  // can also land here after a bank check that failed, so ask first.
+  if (params.get('onsite') === '1' && id) {
+    fetch('/api/checkout-onsite?session_id=' + encodeURIComponent(id))
+      .then(r => r.json())
+      .then(d => {
+        if (d.status === 'open' || d.status === 'expired') {
+          document.title = "Payment not finished — Blair's Biltong";
+          document.getElementById('title').textContent = 'Payment not finished';
+          document.getElementById('thanks').textContent = 'Your payment didn’t go through, so nothing has been ordered.';
+          document.getElementById('fulfilMsg').textContent = 'Your cart is still saved. Head back to try again or use another card.';
+          document.getElementById('back').textContent = 'Back to your cart';
+          document.getElementById('ref').textContent = '';
+        } else if (d.status === 'complete') clearCart();
+      })
+      .catch(() => {});
+  } else clearCart();
+
   if (id) document.getElementById('ref').textContent = 'Reference: ' + id.slice(-12);
 
   // Local pickup orders aren't posted — swap the delivery line for collection wording.

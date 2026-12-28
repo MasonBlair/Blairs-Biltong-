@@ -16,6 +16,7 @@
 
 import { checkCode } from './local-codes.js';
 import { isLive, checkCart } from './_lib/stock.js';
+import { secretKey, siteUrlFor, isPreview } from './_lib/stripe-keys.js';
 
 // Pinned so a future Stripe API release can't silently change behaviour.
 const STRIPE_API_VERSION = '2025-10-29.clover';
@@ -132,22 +133,16 @@ const json = (body, status = 200) =>
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
   });
 
-export async function POST(request) {
-  if (!process.env.STRIPE_SECRET_KEY || !process.env.SITE_URL) {
-    console.error('Missing STRIPE_SECRET_KEY or SITE_URL');
-    return json({ error: 'Checkout is not configured' }, 500);
-  }
-
-  const siteUrl = process.env.SITE_URL.replace(/\/+$/, '');
-
-  let body;
-  try { body = await request.json(); } catch { return json({ error: 'That cart looks invalid. Please refresh and try again.' }, 400); }
-  const { items, code } = body || {};
-
+/**
+ * Price a cart and check it against live stock. Returns { payload } or
+ * { error, status }. Shared with api/checkout-onsite.js, so both checkouts
+ * charge the same and refuse the same things.
+ */
+export async function prepareCheckout({ items, code } = {}, siteUrl) {
   // Live stock from the dashboard, if it's switched on. If the database is
   // unreachable, fall back to the soldOut flags rather than blocking sales.
   let liveStock = false;
-  try { liveStock = await isLive(); } catch (err) { console.error('Stock check unavailable:', err.message); }
+  try { liveStock = !isPreview() && await isLive(); } catch (err) { console.error('Stock check unavailable:', err.message); }
 
   let payload;
   try {
@@ -156,9 +151,9 @@ export async function POST(request) {
     // Client's fault — say so, but don't leak internals.
     console.warn('Rejected cart:', err.message);
     if (String(err.message).startsWith('SOLD_OUT:')) {
-      return json({ error: 'Sorry, something in your cart has just sold out. Please remove it and try again.' }, 400);
+      return { error: 'Sorry, something in your cart has just sold out. Please remove it and try again.', status: 400 };
     }
-    return json({ error: 'That cart looks invalid. Please refresh and try again.' }, 400);
+    return { error: 'That cart looks invalid. Please refresh and try again.', status: 400 };
   }
 
   if (liveStock) {
@@ -169,20 +164,36 @@ export async function POST(request) {
       if (m.startsWith('OUT_OF_STOCK:')) {
         const [, sku, left] = m.split(':');
         const name = (CATALOGUE[sku]?.name || 'One item').replace("Blair's Biltong — ", '');
-        return json({ error: Number(left) > 0
+        return { status: 400, error: Number(left) > 0
           ? `Only ${left} left of ${name}. Please lower the quantity and try again.`
-          : `Sorry, ${name} has just sold out. Please remove it and try again.` }, 400);
+          : `Sorry, ${name} has just sold out. Please remove it and try again.` };
       }
       // A database hiccup shouldn't cost you a sale — carry on without the check.
       console.error('Stock check failed, continuing without it:', m);
     }
   }
+  return { payload };
+}
+
+export async function POST(request) {
+  const key = secretKey();
+  const siteUrl = siteUrlFor(request);
+  if (!key || !siteUrl) {
+    console.error('Missing Stripe secret key or SITE_URL');
+    return json({ error: 'Checkout is not configured' }, 500);
+  }
+
+  let body;
+  try { body = await request.json(); } catch { return json({ error: 'That cart looks invalid. Please refresh and try again.' }, 400); }
+
+  const { payload, error, status } = await prepareCheckout(body || {}, siteUrl);
+  if (error) return json({ error }, status);
 
   try {
     // Imported lazily so this file can be unit tested without installing Stripe,
     // and so the cold start doesn't pay for it on a rejected cart.
     const { default: Stripe } = await import('stripe');
-    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
+    const stripe = new Stripe(key, {
       apiVersion: STRIPE_API_VERSION,
       maxNetworkRetries: 2,
       timeout: 15000

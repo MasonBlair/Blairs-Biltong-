@@ -107,6 +107,35 @@ Any future expiry date, any 3-digit CVC, any postcode.
 
 ---
 
+## On-site checkout (Apple Pay, Google Pay and card inside the cart)
+
+`checkoutMode: 'onsite'` in `index.html` opens Stripe's payment form in the cart
+drawer. Prices, stock checks, order emails and Dispatch all work the same way.
+If it isn't switched on, or can't load, customers get the Stripe page instead.
+
+**Trying a preview link (test money only).** Vercel → Settings → Environment
+Variables, tick **Preview only**, then redeploy the preview:
+
+| Key | Value |
+|---|---|
+| `STRIPE_TEST_SECRET_KEY` | `sk_test_...` |
+| `STRIPE_TEST_PUBLISHABLE_KEY` | `pk_test_...` |
+
+Previews ignore the live keys completely, and pretend everything is in stock.
+
+**Switching it on for real customers.**
+
+1. Stripe (live mode) → Settings → Payment method domains → add
+   `blairsbiltong.co.nz` and `www.blairsbiltong.co.nz`. Apple Pay needs this.
+2. Vercel → add `STRIPE_PUBLISHABLE_KEY` = `pk_live_...`, **Production only**, and redeploy.
+3. Place one real order on your phone, check the order email, Dispatch and stock,
+   then refund it.
+
+**Switching it off:** delete `STRIPE_PUBLISHABLE_KEY` and redeploy. Customers go
+straight back to the Stripe page.
+
+---
+
 ## Optional — order notification emails
 
 Stripe already emails you on every payment, so this is a convenience, not a

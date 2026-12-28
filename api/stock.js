@@ -11,12 +11,14 @@
 import { hasDb, availability } from './_lib/stock.js';
 import { q } from './_lib/db.js';
 import { FLAVOURS } from './_lib/catalogue.js';
+import { isPreview } from './_lib/stripe-keys.js';
 
 const json = (body, status = 200, cache = 'no-store') =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': cache } });
 
 export async function GET() {
-  if (!hasDb()) return json({ live: false, items: {} });
+  // Preview links use pretend stock, so any size of test order can be tried.
+  if (!hasDb() || isPreview()) return json({ live: false, items: {} });
   try {
     // Short CDN cache: quick for shoppers, still current within ~20 seconds.
     return json(await availability(), 200, 'public, s-maxage=20, stale-while-revalidate=60');

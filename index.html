@@ -509,6 +509,33 @@ footer .logo img{width:104px}
 .drawer-ft .btn{width:100%;margin-top:14px}
 .pay-note{font-size:.72rem;text-align:center;color:rgba(36,27,19,.5);margin-top:12px;line-height:1.5}
 
+/* ---------- on-site checkout (inside the cart drawer) ---------- */
+.drawer.checkout .drawer-body,.drawer.checkout .drawer-ft{display:none}
+#coBack{font-size:.8rem;letter-spacing:.06em;margin-right:auto;padding:6px 14px 6px 0}
+#checkoutView{flex:1;overflow-y:auto;padding:18px 24px 32px;-webkit-overflow-scrolling:touch}
+.co-test{background:#fff3cd;border:1px solid #d9b44a;border-radius:3px;padding:10px 12px;font-size:.8rem;
+  line-height:1.45;margin-bottom:16px}
+.co-lines{font-size:.88rem;padding-bottom:14px;margin-bottom:18px;border-bottom:1px solid rgba(36,27,19,.14)}
+.co-lines div{display:flex;justify-content:space-between;gap:14px;padding:2px 0}
+#coExpressWrap.waiting{height:0;overflow:hidden}
+.co-or{display:flex;align-items:center;gap:12px;margin:18px 0 4px;font-size:.78rem;color:rgba(36,27,19,.6)}
+.co-or::before,.co-or::after{content:'';flex:1;height:1px;background:rgba(36,27,19,.18)}
+#coForm h4{font-size:.85rem;letter-spacing:.1em;margin:20px 0 10px}
+#coForm label{display:block;font-size:.88rem;margin:10px 0 4px}
+/* 16px stops iPhones zooming in when a field is tapped */
+#coForm input{width:100%;background:#fff;border:1px solid rgba(36,27,19,.25);border-radius:3px;
+  padding:12px;font:inherit;font-size:16px;color:var(--ink)}
+#coForm input:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+#coForm .code-row{margin:10px 0 14px}
+#coForm .code-row input{width:auto}
+.co-note{font-size:.8rem;color:rgba(36,27,19,.65);margin-top:10px}
+.co-promo{margin:16px 0;font-size:.86rem}
+.co-promo summary{cursor:pointer;padding:6px 0}
+.co-totals{padding-top:14px;border-top:1px solid rgba(36,27,19,.14)}
+.co-error{color:#8a3020;font-size:.86rem;margin-top:10px}
+.co-error:empty{display:none}
+#coPay{width:100%;margin-top:14px}
+
 /* ---------- mobile ---------- */
 @media(max-width:1000px){
   .badges{max-width:none}
@@ -890,7 +917,8 @@ footer .logo img{width:104px}
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer" aria-label="Shopping cart">
   <div class="drawer-hd">
-    <h3>Your Cart</h3>
+    <button id="coBack" type="button" hidden>&larr; Cart</button>
+    <h3 id="drawerTitle">Your Cart</h3>
     <button id="closeCart" aria-label="Close cart">&times;</button>
   </div>
   <div class="drawer-body" id="cartBody"></div>
@@ -909,8 +937,10 @@ footer .logo img{width:104px}
     <button class="btn btn-gold" id="checkoutBtn">Checkout</button>
     <p class="pay-note">Secure payment via Stripe. Shipping within New Zealand.</p>
   </div>
+  <div id="checkoutView" hidden></div>
 </aside>
 
+<script src="app/checkout.js?v=1"></script>
 <script>
 /* ============================================================================
    CONFIG — this is the only block you normally need to edit
@@ -924,7 +954,10 @@ const CONFIG = {
   // 'checkout-session'→ posts the cart to a serverless function that creates a
   //                     Stripe Checkout Session. Gives shipping rates, promo
   //                     codes, Apple/Google Pay, and mixed carts in one payment.
-  checkoutMode: 'checkout-session',
+  // 'onsite'          → same as checkout-session, but the payment form opens inside
+  //                     the cart instead of on Stripe's page. Falls back to Stripe's
+  //                     page by itself if it can't load.
+  checkoutMode: 'onsite',
 
   // Paste your Stripe Payment Link URLs here (one per product).
   // With 'payment-link' mode we open the link for whichever product has the
@@ -934,7 +967,8 @@ const CONFIG = {
     dryheat:  ''
   },
 
-  // Used when checkoutMode === 'checkout-session'
+  onsiteEndpoint: '/api/checkout-onsite',
+  // Used when checkoutMode === 'checkout-session', and as the fallback for 'onsite'
   checkoutEndpoint: '/api/create-checkout-session',
   subscribeEndpoint: '/api/subscribe',
   checkCodeEndpoint: '/api/check-code'
@@ -1265,10 +1299,17 @@ function renderCart(){
 }
 
 /* ---------- drawer ---------- */
-const openCart  = () => { $('#drawer').classList.add('on'); $('#scrim').classList.add('on'); };
-const closeCart = () => { $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); };
+const openCart  = () => {
+  $('#drawer').classList.add('on'); $('#scrim').classList.add('on');
+  if (CONFIG.checkoutMode === 'onsite' && cart.length) OnsiteCheckout.preload().catch(() => {});
+};
+const closeCart = () => {
+  if (OnsiteCheckout.paying) return;      // don't lose the form while the bank is deciding
+  OnsiteCheckout.close();
+  $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); };
 $('#cartBtn').addEventListener('click', openCart);
 $('#closeCart').addEventListener('click', closeCart);
+$('#coBack').addEventListener('click', () => OnsiteCheckout.close());
 $('#scrim').addEventListener('click', () => { closeCart(); closeNav(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape'){ closeCart(); closeNav(); } });
 
@@ -1291,9 +1332,14 @@ $('#checkoutBtn').addEventListener('click', async () => {
     return;
   }
 
-  // checkout-session mode
-  btn.disabled = true; btn.textContent = 'Redirecting…';
+  btn.disabled = true; btn.textContent = 'One moment…';
   try {
+    if (CONFIG.checkoutMode === 'onsite' && await OnsiteCheckout.open()) {
+      btn.disabled = false; btn.textContent = 'Checkout';
+      return;
+    }
+
+    // Stripe-hosted page
     const res = await fetch(CONFIG.checkoutEndpoint, {
       method:'POST',
       headers:{ 'Content-Type':'application/json' },

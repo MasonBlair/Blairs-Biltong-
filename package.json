@@ -6,7 +6,7 @@
   "description": "Blair's Biltong — static site with Stripe Checkout via Vercel Functions, plus the boss dashboard (stock, batches, supplies)",
   "scripts": {
     "dev": "vercel dev",
-    "test:checkout": "node test/checkout.test.js"
+    "test:checkout": "node test/checkout.test.js && node test/onsite.test.js"
   },
   "dependencies": {
     "pg": "^8.23.1",

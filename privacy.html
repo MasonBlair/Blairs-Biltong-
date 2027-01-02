@@ -53,6 +53,12 @@ td:first-child{font-family:'Oswald',sans-serif;font-weight:500;letter-spacing:.0
 
 footer{background:var(--ink-2);color:rgba(239,228,208,.62);padding:34px 0;font-size:.86rem}
 footer .wrap{display:flex;flex-wrap:wrap;gap:10px 22px;justify-content:space-between}
+.pay-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;width:100%;padding-top:14px;border-top:1px solid rgba(239,228,208,.14);font-size:.8rem;color:rgba(239,228,208,.6)}
+.pay-row .pay-lbl{margin-right:6px;display:flex;align-items:center;gap:6px}
+.pay-row .pay-lbl svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8}
+@media(max-width:600px){.pay-row{justify-content:center}.pay-row .pay-lbl{flex-basis:100%;justify-content:center;margin:0 0 2px}}
+.pay-pill{border:1px solid rgba(239,228,208,.28);border-radius:6px;padding:4px 10px;
+  font-size:.74rem;font-weight:600;letter-spacing:.04em;color:var(--cream)}
 footer a{color:rgba(239,228,208,.62);text-decoration:none}
 footer a:hover{color:var(--gold-lt)}
 footer nav{display:flex;flex-wrap:wrap;gap:16px}
@@ -134,6 +140,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:16px}
       <a href="privacy.html">Privacy</a>
       <a href="contact.html">Contact</a>
     </nav>
+      <div class="pay-row" aria-label="Payment methods we accept"><span class="pay-lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secure checkout by Stripe</span><span class="pay-pill">Visa</span><span class="pay-pill">Mastercard</span><span class="pay-pill">Apple Pay</span><span class="pay-pill">Klarna</span></div>
   </div>
 </footer>
 <script>document.getElementById('yr').textContent=new Date().getFullYear();</script>

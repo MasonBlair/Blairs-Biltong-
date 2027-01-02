@@ -451,6 +451,13 @@ footer .logo img{width:104px}
 .socials svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.6}
 .foot-legal a{text-decoration:underline;text-underline-offset:3px}
 .foot-legal a:hover{color:var(--gold-lt)}
+.pay-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:18px 0;
+  border-top:1px solid rgba(239,228,208,.14);font-size:.8rem;color:rgba(239,228,208,.6)}
+.pay-row .pay-lbl{margin-right:6px;display:flex;align-items:center;gap:6px}
+.pay-row .pay-lbl svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8}
+@media(max-width:600px){.pay-row{justify-content:center}.pay-row .pay-lbl{flex-basis:100%;justify-content:center;margin:0 0 2px}}
+.pay-pill{border:1px solid rgba(239,228,208,.28);border-radius:6px;padding:4px 10px;
+  font-size:.74rem;font-weight:600;letter-spacing:.04em;color:var(--cream)}
 .foot-bar{border-top:1px solid rgba(239,228,208,.14);padding:20px 0;display:flex;
   justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:.8rem;color:rgba(239,228,208,.5)}
 
@@ -874,6 +881,7 @@ footer .logo img{width:104px}
         </div>
       </div>
     </div>
+    <div class="pay-row" aria-label="Payment methods we accept"><span class="pay-lbl"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secure checkout by Stripe</span><span class="pay-pill">Visa</span><span class="pay-pill">Mastercard</span><span class="pay-pill">Apple Pay</span><span class="pay-pill">Klarna</span></div>
     <div class="foot-bar">
       <span>© <span id="yr"></span> Blair's Biltong. All rights reserved.</span>
       <span class="foot-legal">
